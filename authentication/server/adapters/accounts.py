@@ -1,6 +1,5 @@
-import hmac
+from hmac import digest
 from uuid import UUID, uuid4
-from email_validator import EmailNotValidError
 from typing import Optional
 from sqlalchemy import ColumnElement, delete, func, insert, select, true
 from sqlalchemy.ext.asyncio import AsyncSession 
@@ -9,23 +8,26 @@ from server.adapters.tables import (
     current_usernames_view,
     schema_functions,
 )
-from server.settings import IdentifierKeys 
+from server.settings import Cryptography 
+from server.adapters.emails import Emails
 from server.adapters.passwords import Passwords
 
 class Account: 
     id: UUID 
+    emails: Emails
     passwords: Passwords
 
-    def __init__(self, id: UUID, pk: int, keys: IdentifierKeys, async_session: AsyncSession) -> None: 
+    def __init__(self, id: UUID, pk: int, cryptography: Cryptography, async_session: AsyncSession) -> None: 
         self.id = id 
         self.pk = pk
+        self.emails = Emails(pk, cryptography, async_session)
         self.passwords = Passwords(pk, async_session)
         self._async_session = async_session
-        self._identifier_keys = keys
+        self._identifier_keys = cryptography
 
     async def update(self, username: str) -> None:  
         key = self._identifier_keys.username_hmac_key.get_secret_value()
-        digest = hmac.digest(key, username.encode("utf-8"), "sha256")
+        hmac = digest(key, username.encode("utf-8"), "sha256")
         current_version = (
             select(current_usernames_view.c.username_version)
                 .where(current_usernames_view.c.account_pk == self.pk)
@@ -34,7 +36,7 @@ class Account:
 
         await self._async_session.execute(
             select(schema_functions.append_username_function(
-                self.pk, func.coalesce(current_version, 0), digest
+                self.pk, func.coalesce(current_version, 0), hmac
             ))
         )
 
@@ -43,9 +45,9 @@ class Account:
 
 class Accounts:
 
-    def __init__(self, keys: IdentifierKeys, async_session: AsyncSession) -> None:
+    def __init__(self, cryptography: Cryptography, async_session: AsyncSession) -> None:
         self._async_session = async_session
-        self._identifier_keys = keys
+        self._identifier_keys = cryptography
  
     async def create(self) -> Account:
         account_id = uuid4()
@@ -64,7 +66,7 @@ class Accounts:
         return Account( 
             id=row.account_id,
             pk=row.account_pk,
-            keys=self._identifier_keys,
+            cryptography=self._identifier_keys,
             async_session=self._async_session
         )
 
@@ -84,7 +86,7 @@ class Accounts:
         return Account(
             id=row.account_id,
             pk=row.account_pk, 
-            keys=self._identifier_keys,
+            cryptography=self._identifier_keys,
             async_session=self._async_session
         )
 

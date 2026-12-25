@@ -9,7 +9,7 @@ from server.adapters.tables import (
     schema_functions 
 )
 
-class Cryptography:
+class Hasher:
     def __init__(self) -> None:
         self.hasher = PasswordHash.recommended()
 
@@ -18,17 +18,16 @@ class Cryptography:
 
     async def verify(self, word: str | bytes, hash: str) -> bool:
         return await to_thread(self.hasher.verify, word, hash)
-
-class Passwords:
-    cryptography: Cryptography
+    
+class Passwords: 
 
     def __init__(self, account_pk: int, async_session: AsyncSession) -> None:
-        self.cryptography  = Cryptography()
+        self.hasher  = Hasher()
         self._account_pk   = account_pk
         self._async_session = async_session
 
     async def update(self, password: str | bytes) -> None:
-        password_hash = await self.cryptography.hash(password)
+        password_hash = await self.hasher.hash(password)
         current_version = (
             select(current_password_view.c.password_version)
                 .where(current_password_view.c.account_pk == self._account_pk)
@@ -56,7 +55,7 @@ class Passwords:
         )
         result = await self._async_session.execute(query)
         selected_pk, password_hash = result.one()
-        matches = await self.cryptography.verify(password, password_hash)
+        matches = await self.hasher.verify(password, password_hash)
         return matches and selected_pk != 0
 
     async def verify(self, password: str | bytes) -> bool:

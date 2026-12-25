@@ -5,14 +5,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 load_dotenv()
 
 
-class IdentifierKeys(BaseSettings):
+class Cryptography(BaseSettings):
     username_hmac_key: SecretBytes = Field(min_length=32)
     email_hmac_key: SecretBytes    = Field(min_length=32)
 
     model_config = SettingsConfigDict(env_prefix="AUTH_", hide_input_in_errors=True)
 
     @model_validator(mode="after")
-    def separate_keys(self) -> "IdentifierKeys":
+    def separate_keys(self) -> "Cryptography":
         if self.username_hmac_key == self.email_hmac_key:
             raise ValueError("Username and email HMAC keys must be different")
         return self

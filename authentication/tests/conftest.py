@@ -19,7 +19,7 @@ TEST_SCHEMA = f"test_{uuid4().hex}"
 environ["AUTHENTICATION_SCHEMA"] = TEST_SCHEMA
 
 from server.adapters.accounts import Accounts
-from server.settings import IdentifierKeys
+from server.settings import Cryptography
 
 TEST_DATABASE_URI = getenv(
     "TEST_DATABASE_URI",
@@ -71,5 +71,5 @@ async def session(connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
 
 @fixture
 async def accounts(session: AsyncSession) -> AsyncIterator[Accounts]:
-    keys = IdentifierKeys(username_hmac_key=b"u" * 32, email_hmac_key=b"e" * 32)
+    keys = Cryptography(username_hmac_key=b"u" * 32, email_hmac_key=b"e" * 32)
     yield Accounts(keys, session)

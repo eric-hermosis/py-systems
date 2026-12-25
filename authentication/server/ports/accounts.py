@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from uuid import UUID
 from typing import Protocol 
 from typing import Optional
+from server.ports.emails import Emails
 from server.ports.passwords import Passwords
 
 class Account(Protocol):
@@ -13,6 +14,7 @@ class Account(Protocol):
     enforcing the invariants that govern its lifecycle.
     """
     id: UUID
+    emails: Emails
     passwords: Passwords
 
     async def update(self, username: str) -> None:
