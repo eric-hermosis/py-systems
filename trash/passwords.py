@@ -14,7 +14,7 @@ class Passwords:
 
     async def set(self, password: str) -> None:
         version = await self._session.scalar(
-            select(current.c.password_version).where(current.c.account_pk == self._pk)
+            select(current.columns.password_version).where(current.columns.account_pk == self._pk)
         )
         password_hash = await self._hasher.hash(password)
         await self._session.execute(
@@ -23,8 +23,8 @@ class Passwords:
 
     async def verify_version(self, password: str) -> int | None:
         result = await self._session.execute(
-            select(current.c.password_version, current.c.password_hash)
-            .where(current.c.account_pk == self._pk)
+            select(current.columns.password_version, current.columns.password_hash)
+            .where(current.columns.account_pk == self._pk)
         )
         row = result.one_or_none()
         if row is None:

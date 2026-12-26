@@ -1,0 +1,35 @@
+import builtins
+from abc import ABC, abstractmethod
+from datetime import datetime, timedelta
+from typing import Protocol
+from uuid import UUID
+
+LIFETIME = timedelta(hours=8)
+IDLE_TIMEOUT = timedelta(minutes=30)
+
+
+class Session(Protocol):
+    """An account session. Only creation returns the bearer token."""
+
+    id: UUID
+    account_id: UUID
+    token: str | None
+    created_at: datetime
+    last_used_at: datetime
+    expires_at: datetime
+
+
+class Sessions(ABC):
+    """Sessions belonging to one account."""
+
+    @abstractmethod
+    async def create(self) -> Session | None:
+        """Create a session after authentication. Return None for an unavailable account."""
+
+    @abstractmethod
+    async def list(self) -> builtins.list[Session]:
+        """Return active sessions in creation order without tokens or activity updates."""
+
+    @abstractmethod
+    async def delete(self, session: Session) -> None:
+        """Remove this account's session. Ignore missing or foreign sessions."""

@@ -8,13 +8,16 @@ load_dotenv()
 class Cryptography(BaseSettings):
     username_hmac_key: SecretBytes = Field(min_length=32)
     email_hmac_key: SecretBytes    = Field(min_length=32)
+    phone_hmac_key: SecretBytes    = Field(min_length=32)
+    code_hmac_key: SecretBytes     = Field(min_length=32)
 
     model_config = SettingsConfigDict(env_prefix="AUTH_", hide_input_in_errors=True)
 
     @model_validator(mode="after")
     def separate_keys(self) -> "Cryptography":
-        if self.username_hmac_key == self.email_hmac_key:
-            raise ValueError("Username and email HMAC keys must be different")
+        keys = (self.username_hmac_key, self.email_hmac_key, self.phone_hmac_key, self.code_hmac_key)
+        if len(set(keys)) != len(keys):
+            raise ValueError("Username, email, phone and code HMAC keys must be different")
         return self
 
 

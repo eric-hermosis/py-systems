@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "email-validator>=2.3.0",
     "fastapi[standard]>=0.168.4",
+    "phonenumberslite>=9.0.46",
     "pwdlib[argon2]>=0.4.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",

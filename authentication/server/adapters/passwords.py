@@ -4,10 +4,9 @@ from pwdlib import PasswordHash
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.adapters.tables import (
-    current_password_view, 
-    schema_functions 
-)
+from server.adapters.tables import current_password_view, schema_functions
+from server.ports.passwords import Passwords as PasswordsPort
+
 
 class Hasher:
     def __init__(self) -> None:
@@ -18,19 +17,19 @@ class Hasher:
 
     async def verify(self, word: str | bytes, hash: str) -> bool:
         return await to_thread(self.hasher.verify, word, hash)
-    
-class Passwords: 
 
+
+class Passwords(PasswordsPort):
     def __init__(self, account_pk: int, async_session: AsyncSession) -> None:
-        self.hasher  = Hasher()
-        self._account_pk   = account_pk
+        self.hasher = Hasher()
+        self._account_pk = account_pk
         self._async_session = async_session
 
     async def update(self, password: str | bytes) -> None:
         password_hash = await self.hasher.hash(password)
         current_version = (
-            select(current_password_view.c.password_version)
-                .where(current_password_view.c.account_pk == self._account_pk)
+            select(current_password_view.columns.password_version)
+                .where(current_password_view.columns.account_pk == self._account_pk)
                 .scalar_subquery()
         )
         
@@ -47,11 +46,11 @@ class Passwords:
         current = current_password_view
         query = (
             select(
-                func.coalesce(current.c.account_pk, dummy.c.account_pk),
-                func.coalesce(current.c.password_hash, dummy.c.password_hash),
+                func.coalesce(current.columns.account_pk, dummy.columns.account_pk),
+                func.coalesce(current.columns.password_hash, dummy.columns.password_hash),
             )
-                .select_from(dummy.outerjoin(current, current.c.account_pk == account_pk))
-                .where(dummy.c.account_pk == 0)
+                .select_from(dummy.outerjoin(current, current.columns.account_pk == account_pk))
+                .where(dummy.columns.account_pk == 0)
         )
         result = await self._async_session.execute(query)
         selected_pk, password_hash = result.one()

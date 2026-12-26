@@ -1,24 +1,70 @@
-# Auth service
+# Authentication
 
-This service manages sign-in accounts, credentials and sessions. Applications use the stable account ID to associate their own data with an account.
+This Python service manages accounts, credentials and sessions in PostgreSQL.
+Applications should associate their data with the stable account UUID. A username,
+email address or phone number can change owners.
 
-See the [domain model and account lookup examples](DOMAIN.md) for registration and sign-in.
+**Development status.** The async Python services and PostgreSQL adapters work
+today. FastAPI serves prototype forms. The routes do not yet call the services.
+Email and SMS delivery, federated login, domain events and public authentication
+controllers are still pending.
+
+## Documentation
+
+| I want to… | Start here |
+| --- | --- |
+| Run the project and try a complete sign-in | [Development guide](docs/development.md) |
+| Understand dependencies and transaction ownership | [Architecture](docs/architecture.md) |
+| Register, authenticate or manage sessions | [Service guide](docs/services.md) |
+| Change the schema or add a password provider | [PostgreSQL and providers](docs/database.md) |
+| Evaluate a publisher and transactional outbox | [Domain events proposal](docs/domain-events.md) |
+| Review work remaining before public access | [Security and architecture audit](PROPOSALS.md) |
+| Contribute a port, adapter or test | [Repository conventions](AGENTS.md) |
 
 ## Local development
 
-Run these commands from the project root with uv and Python 3.14. If your shell still has a virtual environment active from an earlier project location, deactivate it first.
+From this directory, use Python 3.14, uv and PostgreSQL. Run `uv sync --locked`
+to install dependencies. Follow the [database setup and runnable example](docs/development.md#run-a-service-example)
+to register an account, log in, resume a session and log out.
 
-```sh
-uv sync --locked
-uv run fastapi dev
-```
+Run `uv run fastapi dev` to preview [sign-in](http://127.0.0.1:8000/sign-in),
+[sign-up](http://127.0.0.1:8000/sign-up) and the [route list](http://127.0.0.1:8000/docs).
+Use the Python services to exercise real authentication.
 
-Open [the sign-in page](http://127.0.0.1:8000/sign-in) or [the API docs](http://127.0.0.1:8000/docs).
+## Registration
 
-The PostgreSQL adapters use the tables, views and functions in [init.sql](init.sql). Configure `AUTH_USERNAME_HMAC_KEY` and `AUTH_EMAIL_HMAC_KEY` in the environment or the ignored local `.env` file. Generate each value independently with `python -c "import secrets; print(secrets.token_hex(32))"` for a new installation. Keep these values stable across restarts and workers. Changing them requires migrating the stored lookup digests.
+[Registration](server/services/registration.py) supports a username and password,
+email with a password, or a phone with an optional password. Contact registration
+requires a [separate verification request](docs/services.md#register-a-contact).
+Registration never signs the user in.
+
+## Contact codes
+
+[Verification and sign-in codes](docs/services.md#contact-codes) have distinct
+purposes. Only trusted delivery code should receive the raw secret.
+
+### Email verification
+
+Use the [registration flow](docs/services.md#register-a-contact) for new accounts
+or [verify a contact on an existing account](docs/services.md#contact-codes).
+
+### Phone-only accounts
+
+A verified phone can receive a [fresh sign-in code](docs/services.md#phone-sign-in)
+without a username or password.
+
+## Providers
+
+The [provider catalog](docs/database.md#providers) governs availability and
+code formats. A new password lookup also needs application wiring.
+
+## Sessions
+
+[Authentication](server/services/authentication.py) issues a bearer token once.
+Use [session resumption](docs/services.md#sessions) to establish who is acting.
 
 ## PostgreSQL tests
 
-Run `uv run pytest -q` against an existing test database. The test role needs permission to connect and create schemas in that database. Set `TEST_DATABASE_URI` to a `postgresql+asyncpg://` URL to override the local default in [tests/conftest.py](tests/conftest.py).
-
-Each pytest run loads `init.sql` into a unique schema and supplies its own lookup keys. Each test runs in a transaction that rolls back afterward. At teardown, pytest drops only that run's schema.
+Run `uv run pytest -q` against a dedicated database whose role can create schemas.
+See [test configuration](docs/development.md#run-the-tests) for the connection
+URL and fixture isolation. The suite initializes its own schema and keys.

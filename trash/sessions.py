@@ -27,16 +27,16 @@ class Sessions(SessionsPort):
         token = token_bytes(32) 
         eligible = (
             select(
-                accounts.c.account_pk,
-                current_password_view.c.password_version,
+                accounts.columns.account_pk,
+                current_password_view.columns.password_version,
                 literal(sha256(token).digest()),
                 func.statement_timestamp() + timedelta(hours=24),
             )
-            .join(current_password_view, accounts.c.account_pk == current_password_view.c.account_pk)
+            .join(current_password_view, accounts.columns.account_pk == current_password_view.columns.account_pk)
             .where(
-                accounts.c.account_pk == self._pk,
-                accounts.c.account_disabled_at.is_(None),
-                current_password_view.c.password_version == password_version,
+                accounts.columns.account_pk == self._pk,
+                accounts.columns.account_disabled_at.is_(None),
+                current_password_view.columns.password_version == password_version,
                 self._lookup,
             )
         )
@@ -46,16 +46,16 @@ class Sessions(SessionsPort):
                 ["account_pk", "password_version", "session_token_hash", "session_expires_at"],
                 eligible,
             )
-            .returning(sessions.c.session_id)
+            .returning(sessions.columns.session_id)
         )
         session_id = await self._session.scalar(command)
         return Session(session_id, token) if session_id is not None else None
 
     async def read(self, id: UUID) -> Session | None:
         session_id = await self._session.scalar(
-            select(active_sessions_view.c.session_id).where(
-                active_sessions_view.c.account_pk == self._pk,
-                active_sessions_view.c.session_id == id,
+            select(active_sessions_view.columns.session_id).where(
+                active_sessions_view.columns.account_pk == self._pk,
+                active_sessions_view.columns.session_id == id,
             )
         )
         return Session(session_id) if session_id is not None else None
@@ -64,9 +64,9 @@ class Sessions(SessionsPort):
         await self._session.execute(
             update(sessions)
             .where(
-                sessions.c.account_pk == self._pk,
-                sessions.c.session_id == session.id,
-                sessions.c.session_revoked_at.is_(None),
+                sessions.columns.account_pk == self._pk,
+                sessions.columns.session_id == session.id,
+                sessions.columns.session_revoked_at.is_(None),
             )
             .values(session_revoked_at=func.statement_timestamp())
         )

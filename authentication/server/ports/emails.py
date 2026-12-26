@@ -1,12 +1,19 @@
+import builtins
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Optional, Protocol
+from typing import Protocol
+
+from server.ports.codes import Codes
 
 
 class Email(Protocol):
     address: str
     created_at: datetime
-    verified_at: datetime | None
+    codes: Codes
+
+    @property
+    def verified_at(self) -> datetime | None:
+        ...
 
     @property
     def is_verified(self) -> bool:
@@ -21,13 +28,13 @@ class Emails(ABC):
         """Add a pending address. Raise ValueError for invalid syntax."""
 
     @abstractmethod
-    async def read(self, address: str) -> Optional[Email]:
+    async def read(self, address: str) -> Email | None:
         """Look up a normalized address or return None. Invalid syntax raises ValueError."""
 
     @abstractmethod
-    async def list(self) -> list[Email]:
+    async def list(self) -> builtins.list[Email]:
         """Return the account's addresses in insertion order."""
 
     @abstractmethod
     async def delete(self, email: Email) -> None:
-        """Remove the email only if it belongs to this account."""
+        """Remove this account's email. Ignore foreign, stale or unknown handles."""

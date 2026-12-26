@@ -20,7 +20,7 @@ class Usernames:
         if not username.strip() or "@" in username:
             raise ValueError("Usernames must be nonempty and cannot contain @")
         version = await self._session.scalar(
-            select(current.c.username_version).where(current.c.account_pk == self._pk)
+            select(current.columns.username_version).where(current.columns.account_pk == self._pk)
         )
         digest = username_digest(username, self._key)
         try:

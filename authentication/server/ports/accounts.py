@@ -1,9 +1,13 @@
 from abc import ABC, abstractmethod
+from typing import Protocol
 from uuid import UUID
-from typing import Protocol 
-from typing import Optional
+
 from server.ports.emails import Emails
 from server.ports.passwords import Passwords
+from server.ports.phones import Phones
+from server.ports.registrations import Registrations
+from server.ports.sessions import Session, Sessions
+
 
 class Account(Protocol):
     """
@@ -16,6 +20,11 @@ class Account(Protocol):
     id: UUID
     emails: Emails
     passwords: Passwords
+    phones: Phones
+    sessions: Sessions
+
+    async def is_verified(self) -> bool:
+        """Return whether at least one current email or phone is verified."""
 
     async def update(self, username: str) -> None:
         """
@@ -27,6 +36,7 @@ class Account(Protocol):
         Updates the entire aggregate in a single transaction.
         """
 
+
 class Accounts(ABC):
     """
     A collection of accounts that serves as the repository for the
@@ -36,6 +46,9 @@ class Accounts(ABC):
     account aggregates, abstracting away the underlying storage mechanism.
     """
 
+    dummy_passwords: Passwords
+    registrations: Registrations
+
     @abstractmethod
     async def create(self) -> Account:
         """
@@ -43,13 +56,24 @@ class Accounts(ABC):
         """
 
     @abstractmethod
-    async def read(self, **kwargs) -> Optional[Account]: 
+    async def read(self, *args: UUID, **lookup: UUID | str) -> Account | None:
         """
-        Find one account by passing a single key-value pair as keyword arguments. 
-        Supported lookups are id=UUID, username=str (current), email=str
-        (verified). Login lookups exclude
-        disabled accounts. Return None for no match. Raise TypeError for
-        missing, multiple, unsupported or incorrectly typed arguments.
+        Find one account by UUID or by a single keyword argument.
+        Supported lookups are id=UUID, username=str (current),
+        email=str, phone=str or an application-configured password lookup
+        (verified). Login lookups exclude disabled providers and accounts and
+        keep the matched account and identifier stable until the transaction
+        ends. Return None for no match. Raise TypeError for missing, multiple,
+        unsupported or incorrectly typed arguments and ValueError for invalid
+        identifier syntax.
+        """
+
+    @abstractmethod
+    async def resume(self, token: str) -> tuple[Account, Session] | None:
+        """Look up an active session by token and record its use.
+
+        Return the account and session without its token, or None for an
+        unknown, revoked, idle or expired session or a disabled account.
         """
 
     @abstractmethod

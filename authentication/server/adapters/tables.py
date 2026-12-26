@@ -2,10 +2,10 @@ from os import getenv
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     ForeignKey,
-    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     and_,
+    or_,
     column,
     func,
     table,
@@ -58,65 +59,64 @@ passwords = Table(
         nullable=False,
         server_default=func.clock_timestamp(),
     ),
-    Column("account_pk", Integer, ForeignKey(accounts.c.account_pk, ondelete="CASCADE"), nullable=False),
+    Column("account_pk", Integer, ForeignKey(accounts.columns.account_pk, ondelete="CASCADE"), nullable=False),
     UniqueConstraint("account_pk", "password_version"),
 )
 
-usernames = Table(
-    "usernames_table",
+providers = Table(
+    "providers_table",
     metadata,
-    Column("username_pk", BigInteger, Identity(always=True), primary_key=True), 
-    Column("username_version", BigInteger, CheckConstraint("username_version > 0"), nullable=False),
-    Column("username_hmac", BYTEA, CheckConstraint("octet_length(username_hmac) = 32"), nullable=False),
-    Column(
-        "username_created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=func.clock_timestamp(),
-    ),
-    Column("username_retired_at", TIMESTAMP(timezone=True)),
-    Column("account_pk", Integer, ForeignKey(accounts.c.account_pk, ondelete="CASCADE"), nullable=False),
-    CheckConstraint("account_pk <> 0"),
-    UniqueConstraint("account_pk", "username_version"),
-)
- 
-Index(
-    "current_username_per_account_index",
-    usernames.c.account_pk,
-    unique=True,
-    postgresql_where=usernames.c.username_retired_at.is_(None),
-)
-Index(
-    "current_username_owner_index",
-    usernames.c.username_hmac,
-    unique=True,
-    postgresql_where=usernames.c.username_retired_at.is_(None),
+    Column("provider_name", Text, primary_key=True),
+    Column("provider_enabled", Boolean, nullable=False, server_default=text("true")),
+    Column("provider_code_format", Text),
+    Column("provider_login_codes", Boolean, nullable=False, server_default=text("false")),
+    CheckConstraint("btrim(provider_name) <> ''"),
+    CheckConstraint("provider_code_format IN ('token', 'numeric')"),
+    CheckConstraint("NOT provider_login_codes OR provider_code_format IS NOT NULL"),
 )
 
-emails = Table(
-    "emails_table",
+identifiers = Table(
+    "identifiers_table",
     metadata,
-    Column("email_pk", BigInteger, Identity(always=True), primary_key=True), 
-    Column("email_address", BYTEA, CheckConstraint("octet_length(email_address) > 0"), nullable=False),
-    Column("email_hmac", BYTEA, CheckConstraint("octet_length(email_hmac) = 32"), nullable=False),
-    Column(
-        "email_created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=func.clock_timestamp(),
-    ),
-    Column("email_verified_at", TIMESTAMP(timezone=True)),
-    Column("account_pk", Integer, ForeignKey(accounts.c.account_pk, ondelete="CASCADE"), nullable=False),
+    Column("identifier_pk", BigInteger, Identity(always=True), primary_key=True),
+    Column("account_pk", Integer, ForeignKey(accounts.columns.account_pk, ondelete="CASCADE"), nullable=False),
+    Column("provider_name", Text, ForeignKey(providers.columns.provider_name), nullable=False),
+    Column("identifier_hmac", BYTEA, nullable=False),
+    Column("identifier_value", BYTEA),
+    Column("identifier_created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.clock_timestamp()),
+    Column("identifier_verified_at", TIMESTAMP(timezone=True)),
+    Column("identifier_version", BigInteger),
+    Column("identifier_retired_at", TIMESTAMP(timezone=True)),
     CheckConstraint("account_pk <> 0"),
-    UniqueConstraint("account_pk", "email_pk"),
-    UniqueConstraint("account_pk", "email_hmac"),
+    CheckConstraint("octet_length(identifier_hmac) = 32"),
+    CheckConstraint(
+        "(provider_name = 'username' AND identifier_value IS NULL "
+        "AND identifier_verified_at IS NULL AND identifier_version IS NOT NULL AND identifier_version > 0) "
+        "OR (provider_name <> 'username' AND identifier_value IS NOT NULL "
+        "AND octet_length(identifier_value) > 0 AND identifier_version IS NULL AND identifier_retired_at IS NULL)",
+        name="identifier_shape",
+    ),
 )
 
 Index(
-    "verified_email_owner_index",
-    emails.c.email_hmac,
-    unique=True,
-    postgresql_where=emails.c.email_verified_at.is_not(None),
+    "username_version_index", identifiers.columns.account_pk, identifiers.columns.identifier_version,
+    unique=True, postgresql_where=identifiers.columns.identifier_version.is_not(None),
+)
+Index(
+    "identifiers_current_username_per_account_index", identifiers.columns.account_pk, unique=True,
+    postgresql_where=and_(identifiers.columns.identifier_version.is_not(None), identifiers.columns.identifier_retired_at.is_(None)),
+)
+Index(
+    "distinct_identifier_per_account_index",
+    identifiers.columns.account_pk, identifiers.columns.provider_name, identifiers.columns.identifier_hmac,
+    unique=True, postgresql_where=identifiers.columns.identifier_version.is_(None),
+)
+Index(
+    "identifier_owner_index", identifiers.columns.provider_name, identifiers.columns.identifier_hmac, unique=True,
+    postgresql_where=and_(
+        identifiers.columns.identifier_retired_at.is_(None),
+        or_(identifiers.columns.identifier_version.is_not(None), identifiers.columns.identifier_verified_at.is_not(None)),
+    ),
 )
 
 sessions = Table(
@@ -151,21 +151,21 @@ sessions = Table(
     ),
     Column("session_expires_at", TIMESTAMP(timezone=True), nullable=False),
     Column("session_revoked_at", TIMESTAMP(timezone=True)),
-    Column("account_pk", Integer, ForeignKey(accounts.c.account_pk, ondelete="CASCADE"), nullable=False),
+    Column("account_pk", Integer, ForeignKey(accounts.columns.account_pk, ondelete="CASCADE"), nullable=False),
     CheckConstraint("account_pk <> 0"),
     CheckConstraint("session_expires_at > session_created_at"),
 )
 
-Index("sessions_by_account_index", sessions.c.account_pk)
-Index("sessions_expiration_index", sessions.c.session_expires_at)
+Index("sessions_by_account_index", sessions.columns.account_pk)
+Index("sessions_expiration_index", sessions.columns.session_expires_at)
 
 codes = Table(
     "codes_table",
     metadata,
     Column("code_pk", BigInteger, Identity(always=True), primary_key=True), 
     Column("code_id", UUID(as_uuid=True), nullable=False, unique=True),
-    Column("account_pk", Integer, nullable=False),
-    Column("email_pk", BigInteger, nullable=False),
+    Column("identifier_pk", BigInteger, ForeignKey(identifiers.columns.identifier_pk, ondelete="CASCADE"), nullable=False),
+    Column("code_purpose", Text, CheckConstraint("code_purpose IN ('verification', 'login')"), nullable=False),
     Column("code_hmac", BYTEA, CheckConstraint("octet_length(code_hmac) = 32"), nullable=False),
     Column(
         "code_attempts",
@@ -185,42 +185,69 @@ codes = Table(
     Column("code_revoked_at", TIMESTAMP(timezone=True)),
     CheckConstraint("code_expires_at > code_created_at"),
     CheckConstraint("code_used_at IS NULL OR code_revoked_at IS NULL"),
-    ForeignKeyConstraint(
-        ["account_pk", "email_pk"],
-        [emails.c.account_pk, emails.c.email_pk],
-        ondelete="CASCADE",
+)
+
+Index("codes_by_identifier_index", codes.columns.identifier_pk)
+Index(
+    "one_open_code_per_identifier_index",
+    codes.columns.identifier_pk,
+    unique=True,
+    postgresql_where=and_(codes.columns.code_used_at.is_(None), codes.columns.code_revoked_at.is_(None)),
+)
+ 
+registrations = Table(
+    "registrations_table",
+    metadata,
+    Column("registration_hash", BYTEA, CheckConstraint("octet_length(registration_hash) = 32"), primary_key=True),
+    Column(
+        "code_id",
+        UUID(as_uuid=True),
+        ForeignKey(codes.columns.code_id, ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
     ),
 )
 
-Index("codes_by_email_index", codes.c.account_pk, codes.c.email_pk)
-Index(
-    "one_open_code_per_email_index",
-    codes.c.email_pk,
-    unique=True,
-    postgresql_where=and_(codes.c.code_used_at.is_(None), codes.c.code_revoked_at.is_(None)),
+open_verifications_view = table(
+    "open_verifications_view",
+    column("account_id", accounts.columns.account_id.type),
+    column("account_pk", accounts.columns.account_pk.type),
+    column("identifier_pk", identifiers.columns.identifier_pk.type),
+    column("provider_name", providers.columns.provider_name.type),
+    column("code_id", codes.columns.code_id.type),
+    schema=SCHEMA,
 )
- 
+
 current_password_view = table(
     "current_password_view",
-    column("account_pk", passwords.c.account_pk.type),
-    column("password_version", passwords.c.password_version.type),
-    column("password_hash", passwords.c.password_hash.type),
+    column("account_pk", passwords.columns.account_pk.type),
+    column("password_version", passwords.columns.password_version.type),
+    column("password_hash", passwords.columns.password_hash.type),
     schema=SCHEMA,
 )
 
-current_usernames_view = table(
-    "current_usernames_view",
-    column("account_pk", usernames.c.account_pk.type),
-    column("username_version", usernames.c.username_version.type),
-    column("username_hmac", usernames.c.username_hmac.type),
+identifiers_view = table(
+    "identifiers_view",
+    column("identifier_pk", identifiers.columns.identifier_pk.type),
+    column("account_pk", identifiers.columns.account_pk.type),
+    column("provider_name", providers.columns.provider_name.type),
+    column("identifier_value", identifiers.columns.identifier_value.type),
+    column("identifier_hmac", identifiers.columns.identifier_hmac.type),
+    column("identifier_created_at", identifiers.columns.identifier_created_at.type),
+    column("identifier_verified_at", identifiers.columns.identifier_verified_at.type),
     schema=SCHEMA,
 )
 
-verified_emails_view = table(
-    "verified_emails_view",
-    column("account_pk", emails.c.account_pk.type),
-    column("email_pk", emails.c.email_pk.type),
-    column("email_hmac", emails.c.email_hmac.type),
+login_identifiers_view = table(
+    "login_identifiers_view",
+    column("account_pk", accounts.columns.account_pk.type),
+    column("account_id", accounts.columns.account_id.type),
+    column("account_disabled_at", accounts.columns.account_disabled_at.type),
+    column("identifier_pk", identifiers.columns.identifier_pk.type),
+    column("provider_name", providers.columns.provider_name.type),
+    column("provider_enabled", providers.columns.provider_enabled.type),
+    column("identifier_hmac", identifiers.columns.identifier_hmac.type),
+    column("identifier_version", identifiers.columns.identifier_version.type),
     schema=SCHEMA,
 )
 

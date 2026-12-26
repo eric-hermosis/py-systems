@@ -11,6 +11,15 @@ await account.passwords.update(password)
 assert await account.passwords.verify(password)
 ```
 
+## Database development
+
+This service is in development. There is no persistent data to preserve.
+Edit [init.sql](init.sql) directly as the PostgreSQL schema source of truth.
+Keep [SQLAlchemy metadata](server/adapters/tables.py) and tests in sync.
+Do not add migration scripts or upgrade paths during this stage. Validate
+schema changes against a fresh test schema. Revisit migrations when an
+environment needs to retain data across schema changes.
+
 ## Model the domain in `server/ports/`
 
 - Group related types in a plural module. Put the singular object before its
@@ -57,11 +66,9 @@ assert await account.passwords.verify(password)
 
 ## Check changes
 
-Compare the port, adapter and tests before extending a contract. For example,
-the `Accounts.read` port describes several lookups but the adapter currently
-accepts only `id`. The `Passwords.update` port declares `bool` while the adapter
-returns `None`. Keep new signatures and behavior aligned across layers. Leave
-unrelated differences alone.
+Compare the port, adapter and tests before extending a contract. Keep
+signatures and behavior aligned across layers. Leave unrelated differences
+alone.
 
 Test through the port using the existing async fixtures. Show the sequence of
 calls and assert observable results, including misses or state changes. Run

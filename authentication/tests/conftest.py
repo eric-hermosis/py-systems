@@ -64,12 +64,23 @@ async def connection(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
 
 @fixture
 async def session(connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
-    sessionmaker = async_sessionmaker(bind=connection, expire_on_commit=False)
-    async with sessionmaker.begin() as session:
+    sessionmaker = async_sessionmaker(
+        bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
+    async with sessionmaker() as session:
         yield session
 
 
 @fixture
-async def accounts(session: AsyncSession) -> AsyncIterator[Accounts]:
-    keys = Cryptography(username_hmac_key=b"u" * 32, email_hmac_key=b"e" * 32)
+def keys() -> Cryptography:
+    return Cryptography(
+        username_hmac_key=b"u" * 32,
+        email_hmac_key=b"e" * 32,
+        phone_hmac_key=b"p" * 32,
+        code_hmac_key=b"c" * 32,
+    )
+
+
+@fixture
+async def accounts(keys: Cryptography, session: AsyncSession) -> AsyncIterator[Accounts]:
     yield Accounts(keys, session)

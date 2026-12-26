@@ -52,7 +52,7 @@ class Accounts:
         result = await self._session.execute(
             insert(accounts)
             .values(account_id=uuid4())
-            .returning(accounts.c.account_pk, accounts.c.account_id)
+            .returning(accounts.columns.account_pk, accounts.columns.account_id)
         )
         pk, id = result.one()
         return Account(pk, id, self._session, self._keys, self.password_hasher, true())
@@ -65,37 +65,37 @@ class Accounts:
 
         match kwargs:
             case {"id": UUID() as account_id}:
-                lookup = accounts.c.account_id == account_id
+                lookup = accounts.columns.account_id == account_id
             case {"username": str() as username}:
                 digest = username_digest(username, self._keys.username_hmac_key.get_secret_value())
-                lookup = accounts.c.account_pk.in_(
-                    select(current_usernames_view.c.account_pk)
-                    .where(current_usernames_view.c.username_hmac == digest)
+                lookup = accounts.columns.account_pk.in_(
+                    select(current_usernames_view.columns.account_pk)
+                    .where(current_usernames_view.columns.username_hmac == digest)
                 )
             case {"email": str() as address}:
                 try:
                     digest = email_digest(address, self._keys.email_hmac_key.get_secret_value())
                 except EmailNotValidError:
                     return None
-                lookup = accounts.c.account_pk.in_(
-                    select(verified_emails_view.c.account_pk)
-                    .where(verified_emails_view.c.email_hmac == digest)
+                lookup = accounts.columns.account_pk.in_(
+                    select(verified_emails_view.columns.account_pk)
+                    .where(verified_emails_view.columns.email_hmac == digest)
                 )
             case {"session": Session(id=UUID() as session_id)}:
-                lookup = accounts.c.account_pk.in_(
-                    select(active_sessions_view.c.account_pk)
-                    .where(active_sessions_view.c.session_id == session_id)
+                lookup = accounts.columns.account_pk.in_(
+                    select(active_sessions_view.columns.account_pk)
+                    .where(active_sessions_view.columns.session_id == session_id)
                 )
             case _:
                 raise TypeError("Expected id=UUID, username=str, email=str or session=Session")
 
-        query = select(accounts.c.account_pk, accounts.c.account_id).where(lookup)
+        query = select(accounts.columns.account_pk, accounts.columns.account_id).where(lookup)
         if "id" not in kwargs:
-            query = query.where(accounts.c.account_disabled_at.is_(None))
+            query = query.where(accounts.columns.account_disabled_at.is_(None))
         row = (await self._session.execute(query)).one_or_none()
         if row is None:
             return None
         return Account(*row, self._session, self._keys, self.password_hasher, lookup)
 
     async def delete(self, account: AccountPort) -> None:
-        await self._session.execute(delete(accounts).where(accounts.c.account_id == account.id))
+        await self._session.execute(delete(accounts).where(accounts.columns.account_id == account.id))
