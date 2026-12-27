@@ -21,7 +21,7 @@ See [cross-cutting concerns](#cross-cutting-concerns) for examples and [controll
 [Authentication](server/services/authentication.py) owns sign-in and session operations. [Registration](server/services/registration.py) owns enrollment and contact verification. Both use the accounts port and explicitly save their outcomes.
 
 - Let controllers validate transport input, invoke one use case and map its result. Explicitly select one configured identifier and one credential. Never forward arbitrary request keys to `login(**identifier)`. A username containing @ remains a username.
-- Derive the acting account from a resumed session. [UUID lookup](server/adapters/accounts.py#L116) includes disabled accounts. It establishes neither permission nor active status. Resolve management targets within the acting account. Keep direct session creation and dummy verification internal.
+- Derive the acting account from a resumed session. [UUID lookup](server/adapters/accounts.py#L170) includes disabled accounts. It establishes neither permission nor active status. Resolve management targets within the acting account. Keep direct session creation and dummy verification internal.
 
 Inside an application service, keep account operations scoped to their owner. This example assumes enrollment policy has already accepted the inputs.
 
@@ -44,7 +44,7 @@ The controller maps a miss to a generic rejection and handles a newly issued tok
 
 ### P0 — Transaction ownership
 
-[Account.save](server/adapters/accounts.py#L74) commits the entire shared session. The [login view](init.sql#L103) locks matching rows through transaction end. [Authentication.login](server/services/authentication.py#L43) saves failed phone guesses but returns early on password failures. These are deliberate differences a request wrapper must preserve.
+[Account.save](server/adapters/accounts.py#L96) commits the entire shared session. The [login view](init.sql#L103) locks matching rows through transaction end. [Authentication.login](server/services/authentication.py#L43) saves failed phone guesses but returns early on password failures. These are deliberate differences a request wrapper must preserve.
 
 | Outcome | Application responsibility |
 | --- | --- |
@@ -66,7 +66,7 @@ Keep database keys private. Specify successful password updates as returning `No
 
 ### P0 — Registration ownership
 
-[Identifier indexes](init.sql#L84) allow pending duplicates across accounts. [Verification](init.sql#L378) consumes a valid code even when another owner wins. A pending email or number alone cannot identify a registration.
+[Identifier indexes](init.sql#L84) allow pending duplicates across accounts. [Verification](init.sql#L381) consumes a valid code even when another owner wins. A pending email or number alone cannot identify a registration.
 
 The registration service owns the association between the initiating client, pending account, exact contact and purpose across requests. Expose an opaque handle to the controller. Apply the [registration rules](#p0--registration-and-verification) before granting contact-based access.
 
@@ -95,7 +95,7 @@ The handle expires with the code. Verification, replacement, revocation or conta
 
 ### P0 — Credentials and input
 
-[Username updates](server/adapters/accounts.py#L59) hash raw UTF-8 and [password updates](server/adapters/passwords.py#L28) hash whatever the caller supplies. Neither defines enrollment policy. [Code parsing](server/adapters/codes.py#L74) also accepts variable-length ASCII for numeric verification.
+[Username updates](server/adapters/accounts.py#L81) hash raw UTF-8 and [password updates](server/adapters/passwords.py#L28) hash whatever the caller supplies. Neither defines enrollment policy. [Code parsing](server/adapters/codes.py#L81) also accepts variable-length ASCII for numeric verification.
 
 - Reject blank usernames and set input and body limits before expensive work. Preserve exact username matching initially. Review possible collisions before changing case or Unicode normalization. Only username digests are stored.
 - For single-factor password enrollment and changes, require at least 15 characters, support at least 64, check a compromised/common password blocklist and reject oversized input without truncation. Keep existing passwords usable at login. Require fresh proof for credential changes and protect the last usable sign-in method. Follow [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html).
@@ -105,7 +105,7 @@ The handle expires with the code. Verification, replacement, revocation or conta
 
 ### P1 — Abuse prevention
 
-[Code issuance](init.sql#L296) replaces the active row. Five guesses apply to that row. Resends reset its counter. Password login also performs expensive work on misses.
+[Code issuance](init.sql#L297) replaces the active row. Five guesses apply to that row. Resends reset its counter. Password login also performs expensive work on misses.
 
 Enforce shared, atomic send and guess limits per normalized destination, account when known, and client across workers and replacements. Add resend cooldowns and delivery budgets. Test alternating phone formats, workers and resends. A new code must not restore the guess budget. See [NIST](https://pages.nist.gov/800-63-4/sp800-63b.html).
 
@@ -124,12 +124,12 @@ Set retention windows separately for abandoned registrations, expired codes, end
 ### P0 — Adapter conformance
 
 - [Passwords.update](server/ports/passwords.py#L6) and its [implementation](server/adapters/passwords.py#L28) now return None on success. [Contract tests](tests/test_contracts.py) check collection signatures.
-- [Account deletion](server/adapters/accounts.py#L208) now uses the public UUID. [Email](server/adapters/emails.py) and [phone](server/adapters/phones.py) deletion validate adapter handles internally. Preserve account scoping and stale-handle checks when changing these adapters.
+- [Account deletion](server/adapters/accounts.py#L233) now uses the public UUID. [Email](server/adapters/emails.py) and [phone](server/adapters/phones.py) deletion validate adapter handles internally. Preserve account scoping and stale-handle checks when changing these adapters.
 - [Conflict tests](tests/test_adapters.py#L434) currently depend on driver exceptions and message text. Translate known uniqueness constraints and stale writes into documented domain errors using stable database identifiers. Keep expected credential misses as None or False. Roll back unexpected failures and surface a generic service error. Avoid catching every TypeError as bad credentials.
 
 ### P0 — Registration and input handling
 
-The [registration adapter](server/adapters/registrations.py) binds a handle and client to the exact verification code. Keep the [registration rules](#p0--registration-and-verification) covered across requests. Apply request size limits before hashing and validate code strings against the provider configuration before database verification.
+The [registration service](server/services/registration.py) binds a handle and client to the exact verification code. Keep the [registration rules](#p0--registration-and-verification) covered across requests. Apply request size limits before hashing and validate code strings against the provider configuration before database verification.
 
 ### P0 — Startup configuration
 
@@ -152,7 +152,7 @@ For browsers use a Secure, HttpOnly, host-only cookie with explicit SameSite and
 | Evidence and risk | Recommendation and acceptance check |
 | --- | --- |
 | [Contacts](init.sql#L50) retain reversible UTF-8 bytes alongside lookup digests. HMAC does not encrypt contact values. | Restrict reads, backups and exports. Minimize retention and document whether the threat model requires field encryption. Rehearse rotation separately for lookup and code keys. Username rekeying needs user input or re-enrollment because only digests remain. Verify lookups and outstanding-code behavior after key rotation. |
-| [Example grants](init.sql#L406) omit account DELETE while the adapter exposes it. [Dummy verification](server/adapters/passwords.py) requires account zero. | Keep general DELETE unavailable. If deletion is required, provide a narrowly authorized operation excluding account zero. Review definer ownership, fixed search paths and PUBLIC execution on a fresh schema. Test as the actual backend role, including denials for provider edits, direct history writes and dummy deletion. |
+| [Example grants](init.sql#L409) omit account DELETE while the adapter exposes it. [Dummy verification](server/adapters/passwords.py) requires account zero. | Keep general DELETE unavailable. If deletion is required, provide a narrowly authorized operation excluding account zero. Review definer ownership, fixed search paths and PUBLIC execution on a fresh schema. Test as the actual backend role, including denials for provider edits, direct history writes and dummy deletion. |
 | [Versioned updates](init.sql#L176) and code consumption lock rows. The [fixtures](tests/conftest.py) use savepoints on one connection per test. | Exercise real commits on independent connections with bounded waits. Race login against password change, simultaneous code use, competing owners and concurrent username changes. Require at most one code success, no surviving old-password session after change and predictable conflict handling. |
 | [Hasher](server/adapters/passwords.py) offloads Argon2 to threads while login can hold a connection and locks. Expired sessions and codes remain stored. | Bound concurrent hash work, queue time, pool waits and request sizes. Load-test real and dummy verification together against a memory budget. Schedule bounded cleanup with explicit retention windows and verify live records survive. Review old password hash retention separately. |
 | [Authentication routes](server/endpoints/authentication.py) print a callback URL and contain a dormant token-printing example. Database and validation errors can include inputs. | Remove debug output. Record outcome, operation, request ID and latency without passwords, codes, tokens, raw contacts or SQL parameters. Monitor throttles, failed logins, delivery failures and lock waits. Assert synthetic secrets never appear in errors, logs or traces. |

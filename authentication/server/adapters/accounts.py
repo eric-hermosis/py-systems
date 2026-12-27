@@ -2,24 +2,25 @@ from collections.abc import Callable, Mapping
 from hmac import digest
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import ScalarSelect
 
+from server.adapters.codes import Codes, binding_hash
 from server.adapters.emails import Emails, address_hmac
 from server.adapters.passwords import Passwords
 from server.adapters.phones import Phones, number_hmac
-from server.adapters.registrations import Registrations
-from server.adapters.sessions import Session, Sessions, recently_used, token_hash
+from server.adapters.sessions import Sessions, active_token
 from server.adapters.tables import (
     accounts,
     active_sessions_view,
     identifiers_view,
     login_identifiers_view,
+    open_verifications_view,
     schema_functions,
-    sessions,
 )
 from server.ports import accounts as account_ports
-from server.ports import sessions as session_ports
+from server.ports.codes import Purpose
 from server.settings import Cryptography
 
 
@@ -56,6 +57,27 @@ class Account(account_ports.Account):
         result = await self._async_session.execute(select(verified))
         return result.scalar_one()
 
+    async def verify(self, code: str, *, binding: str) -> bool:
+        pending = open_verifications_view.columns
+        query = (
+            select(pending.identifier_pk, pending.provider_name)
+            .where(pending.account_pk == self.pk)
+            .where(pending.code_binding_hash == binding_hash(binding))
+        )
+        result = await self._async_session.execute(query)
+        row = result.one_or_none()
+        if row is None:
+            return False
+
+        codes = Codes(
+            account_pk=self.pk,
+            identifier_pk=row.identifier_pk,
+            provider=row.provider_name,
+            cryptography=self._identifier_keys,
+            async_session=self._async_session,
+        )
+        return await codes.verify(code, purpose=Purpose.VERIFICATION, binding=binding)
+
     async def update(self, username: str) -> None:
         hmac = _username_hmac(username, self._identifier_keys)
         current_version = (
@@ -87,11 +109,10 @@ class Accounts(account_ports.Accounts):
         self._async_session = async_session
         self._identifier_keys = cryptography
         self._password_lookups = dict(password_lookups or {})
-        if self._password_lookups.keys() & {"id", "username", "email", "phone", "password", "code", "self"}:
+        reserved = {"id", "session", "verification", "username", "email", "phone", "password", "code", "self"}
+        if self._password_lookups.keys() & reserved:
             raise ValueError("A password lookup cannot replace a built-in keyword")
-        self.dummy_passwords = Passwords(0, async_session)
-        self.registrations = Registrations(cryptography, async_session)
- 
+
     async def create(self) -> account_ports.Account:
         account_id = uuid4()
         command = (
@@ -113,43 +134,69 @@ class Accounts(account_ports.Accounts):
             async_session=self._async_session
         )
 
+    def _login_pk(self, provider: str, value: str) -> ScalarSelect[int]:
+        if not isinstance(value, str):
+            raise TypeError("Expected a login identifier as a string")
+        match provider:
+            case "username":
+                key = _username_hmac(value, self._identifier_keys)
+            case "email":
+                key = address_hmac(value, self._identifier_keys)
+            case "phone":
+                key = number_hmac(value, self._identifier_keys)
+            case _ if provider in self._password_lookups:
+                key = self._password_lookups[provider](value)
+            case _:
+                raise TypeError("Expected a supported login identifier")
+
+        current = login_identifiers_view.columns
+        return (
+            select(current.account_pk)
+            .where(current.account_disabled_at.is_(None))
+            .where(current.provider_enabled.is_(True))
+            .where(current.provider_name == provider)
+            .where(current.identifier_hmac == key)
+            .scalar_subquery()
+        )
+
     async def read(self, *args: UUID, **lookup: UUID | str) -> account_ports.Account | None:
         if len(args) + len(lookup) != 1:
-            raise TypeError("Expected one account ID or login identifier")
+            raise TypeError("Expected one account lookup")
         if args:
             lookup["id"] = args[0]
 
         provider, value = next(iter(lookup.items()))
-        if provider == "id" and isinstance(value, UUID):
-            query = (
-                select(accounts.columns.account_pk, accounts.columns.account_id)
-                .where(accounts.columns.account_id == value)
-            )
-        else:
-            match provider, value:
-                case "username", str():
-                    key = _username_hmac(value, self._identifier_keys)
-                case "email", str():
-                    key = address_hmac(value, self._identifier_keys)
-                case "phone", str():
-                    key = number_hmac(value, self._identifier_keys)
-                case _, str() if provider in self._password_lookups:
-                    key = self._password_lookups[provider](value)
-                case _:
-                    raise TypeError("Expected id=UUID or a supported login identifier as a string")
+        match provider, value:
+            case "id", UUID():
+                query = (
+                    select(accounts.columns.account_pk, accounts.columns.account_id)
+                    .where(accounts.columns.account_id == value)
+                )
+            case "session", str():
+                active = active_token(value)
+                if active is None:
+                    return None
 
-            current = login_identifiers_view
-            query = (
-                select(current.columns.account_pk, current.columns.account_id)
-                .where(current.columns.account_disabled_at.is_(None))
-                .where(current.columns.provider_enabled.is_(True))
-                .where(current.columns.provider_name == provider)
-                .where(current.columns.identifier_hmac == key)
-            )
+                query = (
+                    select(active_sessions_view.columns.account_pk, active_sessions_view.columns.account_id)
+                    .where(active)
+                )
+            case "verification", str():
+                pending = open_verifications_view.columns
+                query = (
+                    select(pending.account_pk, pending.account_id)
+                    .where(pending.code_binding_hash == binding_hash(value))
+                )
+            case _, str():
+                query = (
+                    select(accounts.columns.account_pk, accounts.columns.account_id)
+                    .where(accounts.columns.account_pk == self._login_pk(provider, value))
+                )
+            case _:
+                raise TypeError("Expected an account UUID or a string lookup")
 
         result = await self._async_session.execute(query)
         row = result.one_or_none()
-
         if row is None:
             return None
 
@@ -160,50 +207,28 @@ class Accounts(account_ports.Accounts):
             async_session=self._async_session,
         )
 
-    async def resume(self, token: str) -> tuple[account_ports.Account, session_ports.Session] | None:
-        hashed = token_hash(token)
-        if hashed is None:
-            return None
+    async def for_password(self, **identifier: str) -> account_ports.Account:
+        if len(identifier) != 1:
+            raise TypeError("Expected one login identifier")
+        provider, value = next(iter(identifier.items()))
+        try:
+            candidate = func.coalesce(self._login_pk(provider, value), 0)
+        except ValueError:
+            candidate = 0
 
-        active = active_sessions_view
-        command = (
-            update(sessions)
-            .where(active.columns.session_token_hash == hashed)
-            .where(recently_used())
-            .where(sessions.columns.session_pk == active.columns.session_pk)
-            .where(sessions.columns.session_revoked_at.is_(None))
-            .where(accounts.columns.account_pk == sessions.columns.account_pk)
-            .values(session_last_used_at=func.greatest(
-                sessions.columns.session_last_used_at, func.statement_timestamp()
-            ))
-            .returning(
-                accounts.columns.account_pk,
-                accounts.columns.account_id,
-                sessions.columns.session_id,
-                sessions.columns.session_created_at,
-                sessions.columns.session_last_used_at,
-                sessions.columns.session_expires_at,
-            )
+        query = (
+            select(accounts.columns.account_pk, accounts.columns.account_id)
+            .where(accounts.columns.account_pk == candidate)
         )
-        result = await self._async_session.execute(command)
-        row = result.one_or_none()
-        if row is None:
-            return None
+        result = await self._async_session.execute(query)
+        row = result.one()
 
-        account = Account(
+        return Account(
             id=row.account_id,
             pk=row.account_pk,
             cryptography=self._identifier_keys,
             async_session=self._async_session,
         )
-        session = Session(
-            id=row.session_id,
-            account_id=row.account_id,
-            created_at=row.session_created_at,
-            last_used_at=row.session_last_used_at,
-            expires_at=row.session_expires_at,
-        )
-        return account, session
 
     async def delete(self, account: account_ports.Account) -> None:
         command = (

@@ -1,5 +1,9 @@
+from secrets import token_hex
+
 from server.ports.accounts import Account, Accounts
 from server.ports.codes import Purpose
+
+_HANDLE_BYTES = 32
 
 
 class Registration:
@@ -62,23 +66,23 @@ class Registration:
 
         if password is not None:
             await account.passwords.update(password)
-        code = await contact.codes.issue(purpose=Purpose.VERIFICATION)
-        handle = await self._accounts.registrations.create(contact, client=client)
+        handle = token_hex(_HANDLE_BYTES)
+        code = await contact.codes.issue(purpose=Purpose.VERIFICATION, binding=handle + client)
         await account.save()
         return handle, code
 
     async def verify(self, handle: str, code: str, *, client: str) -> Account | None:
         """Consume proof from the initiating client. Return None on rejection."""
-        pending = await self._accounts.registrations.read(handle, client=client)
-        if pending is None:
+        # A fixed-length handle keeps the boundary with the trusted client unambiguous.
+        if not client or len(handle) != 2 * _HANDLE_BYTES or not handle.isascii():
             return None
 
-        account_id, codes = pending
-        account = await self._accounts.read(id=account_id)
+        binding = handle + client
+        account = await self._accounts.read(verification=binding)
         if account is None:
             return None
 
-        accepted = await codes.verify(code, purpose=Purpose.VERIFICATION)
+        accepted = await account.verify(code, binding=binding)
         # Rejections can record guesses, revocations or a lost ownership claim.
         await account.save()
         return account if accepted else None

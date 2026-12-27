@@ -40,6 +40,21 @@ async def test_passwords(accounts: Accounts):
     assert await account.passwords.verify("second")
 
 
+async def test_password_candidates(accounts: Accounts):
+    account = await accounts.create()
+    await account.update("alice")
+    await account.passwords.update("password")
+
+    candidate = await accounts.for_password(username="alice")
+    assert candidate.id == account.id
+    assert await candidate.passwords.verify("password")
+
+    for identifier in ({"username": "missing"}, {"email": "invalid@"}):
+        missing = await accounts.for_password(**identifier)
+        assert not await missing.passwords.verify("password")
+        assert await missing.sessions.create() is None
+
+
 async def test_emails(accounts: Accounts):
     account = await accounts.create()
     assert await account.emails.list() == []
@@ -187,14 +202,17 @@ async def test_sessions(accounts: Accounts):
     issued = await account.sessions.create()
     assert issued is not None and issued.token is not None
     assert issued.expires_at - issued.created_at == timedelta(hours=8)
-    assert await accounts.resume(str(issued.id)) is None
-    assert await accounts.resume("z" * 64) is None
-    assert await accounts.resume("0" * 64) is None
+    for invalid in (str(issued.id), "z" * 64, "0" * 64):
+        assert await accounts.read(session=invalid) is None
+        assert await account.sessions.resume(invalid) is None
 
-    resumed = await accounts.resume(issued.token)
-    assert resumed is not None
-    owner, current = resumed
-    assert owner.id == account.id
+    owner = await accounts.read(session=issued.token)
+    assert owner is not None and owner.id == account.id
+    [unchanged] = await owner.sessions.list()
+    assert unchanged.last_used_at == issued.last_used_at
+
+    current = await owner.sessions.resume(issued.token)
+    assert current is not None and current.account_id == owner.id
     assert current.id == issued.id
     assert current.token is None
     assert current.last_used_at > issued.last_used_at
@@ -205,7 +223,8 @@ async def test_sessions(accounts: Accounts):
 
     await owner.sessions.delete(current)
     await owner.sessions.delete(current)
-    assert await accounts.resume(issued.token) is None
+    assert await accounts.read(session=issued.token) is None
+    assert await owner.sessions.resume(issued.token) is None
     assert await account.sessions.list() == []
 
 
@@ -220,14 +239,16 @@ async def test_session_ownership_and_password_change(accounts: Accounts):
     assert first.token != second.token
     assert await other.sessions.list() == []
     await other.sessions.delete(first)
-    assert await accounts.resume(first.token) is not None
+    assert await other.sessions.resume(first.token) is None
+    assert await account.sessions.resume(first.token) is not None
     assert [item.id for item in await account.sessions.list()] == [first.id, second.id]
 
     await account.sessions.delete(first)
-    assert await accounts.resume(first.token) is None
-    assert await accounts.resume(second.token) is not None
+    assert await account.sessions.resume(first.token) is None
+    assert await account.sessions.resume(second.token) is not None
     await account.passwords.update("second")
-    assert await accounts.resume(second.token) is None
+    assert await account.sessions.resume(second.token) is None
+    assert await accounts.read(session=second.token) is None
     assert await account.sessions.list() == []
 
 
@@ -293,8 +314,10 @@ async def test_session_expiration(accounts: Accounts, session: AsyncSession):
             session_expires_at=now - timedelta(minutes=1),
         )
     )
-    assert await accounts.resume(idle.token) is None
-    assert await accounts.resume(expired.token) is None
+    assert await accounts.read(session=idle.token) is None
+    assert await accounts.read(session=expired.token) is None
+    assert await account.sessions.resume(idle.token) is None
+    assert await account.sessions.resume(expired.token) is None
     assert await account.sessions.list() == []
 
 
@@ -311,8 +334,11 @@ async def test_disabled_account_sessions(accounts: Accounts, session: AsyncSessi
         .values(account_disabled_at=func.statement_timestamp())
     )
     assert await accounts.read(username="alice") is None
+    candidate = await accounts.for_password(username="alice")
+    assert not await candidate.passwords.verify("password")
     assert await account.sessions.create() is None
-    assert await accounts.resume(issued.token) is None
+    assert await accounts.read(session=issued.token) is None
+    assert await account.sessions.resume(issued.token) is None
     assert await account.sessions.list() == []
 
 
@@ -431,6 +457,57 @@ async def test_phone_code_expiry_and_deletion(accounts: Accounts, session: Async
     assert not await account.is_verified()
 
 
+async def test_pending_verification_finds_the_exact_contact(accounts: Accounts):
+    account = await accounts.create()
+    await account.emails.create("other@example.com")
+    email = await account.emails.create("alice@example.com")
+    code = await email.codes.issue(purpose=Purpose.VERIFICATION, binding="first")
+    await account.save()
+
+    assert await accounts.read(verification="unknown") is None
+    owner = await accounts.read(verification="first")
+    assert owner is not None and owner.id == account.id
+    assert not await owner.is_verified()
+    other = await accounts.create()
+    assert not await other.verify(code, binding="first")
+    assert not await email.codes.verify(code, purpose=Purpose.VERIFICATION)
+    assert not await owner.verify(code, binding="other")
+    assert await owner.verify(code, binding="first")
+    assert await owner.is_verified()
+    saved = await owner.emails.read(email.address)
+    assert saved is not None and saved.is_verified
+    assert await accounts.read(verification="first") is None
+    assert not await owner.verify(code, binding="first")
+
+
+async def test_pending_verification_cannot_consume_a_replacement(accounts: Accounts):
+    account = await accounts.create()
+    phone = await account.phones.create("+12025550100")
+    await phone.codes.issue(purpose=Purpose.VERIFICATION, binding="first")
+    owner = await accounts.read(verification="first")
+    assert owner is not None
+
+    replacement = await phone.codes.issue(purpose=Purpose.VERIFICATION, binding="second")
+    assert not await owner.verify(replacement, binding="first")
+    assert not await phone.codes.verify(replacement, purpose=Purpose.VERIFICATION, binding="first")
+    assert await accounts.read(verification="first") is None
+    assert await accounts.read(verification="second") is not None
+    await account.phones.delete(phone)
+    assert await accounts.read(verification="second") is None
+    assert not await owner.verify(replacement, binding="second")
+
+
+async def test_only_verification_codes_accept_bindings(accounts: Accounts):
+    account = await accounts.create()
+    phone = await account.phones.create("+12025550100")
+    with pytest.raises(ValueError):
+        await phone.codes.issue(purpose=Purpose.VERIFICATION, binding="")
+    code = await phone.codes.issue(purpose=Purpose.VERIFICATION)
+    assert await phone.codes.verify(code, purpose=Purpose.VERIFICATION)
+    with pytest.raises(ValueError):
+        await phone.codes.issue(purpose=Purpose.LOGIN, binding="first")
+
+
 async def test_username_conflict_preserves_previous_owner(accounts: Accounts, session: AsyncSession):
     first = await accounts.create()
     other = await accounts.create()
@@ -463,7 +540,7 @@ async def test_username_rejects_stale_writes_and_codes(accounts: Accounts, sessi
 
     command = select(
         tables.schema_functions.issue_code_function(
-            row.account_pk, row.identifier_pk, "username", "verification", uuid4(), b"x" * 32
+            row.account_pk, row.identifier_pk, "username", "verification", uuid4(), b"x" * 32, None
         )
     )
     assert await session.scalar(command) is False

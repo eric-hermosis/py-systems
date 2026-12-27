@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime
+from hashlib import sha256
 from hmac import digest
 from secrets import randbelow, token_urlsafe
 from uuid import UUID, uuid4
@@ -12,6 +13,12 @@ from server.ports.codes import Codes as CodesPort, Purpose
 from server.settings import Cryptography
 
 
+def binding_hash(binding: str | None) -> bytes | None:
+    if binding is None:
+        return None
+    return sha256(binding.encode("utf-8")).digest()
+
+
 class Codes(CodesPort):
     def __init__(
         self,
@@ -22,7 +29,6 @@ class Codes(CodesPort):
         async_session: AsyncSession,
         *,
         on_verified: Callable[[datetime], None] | None = None,
-        verification_id: UUID | None = None,
     ) -> None:
         self._account_pk = account_pk
         self._identifier_pk = identifier_pk
@@ -30,7 +36,6 @@ class Codes(CodesPort):
         self._cryptography = cryptography
         self._async_session = async_session
         self._on_verified = on_verified
-        self._verification_id = verification_id
 
     async def _code_format(self) -> str | None:
         query = (
@@ -47,9 +52,11 @@ class Codes(CodesPort):
             code = f"{self._provider}:{self._identifier_pk}:{purpose.value}:{code}"
         return digest(key, code.encode("utf-8"), "sha256")
 
-    async def issue(self, *, purpose: Purpose) -> str:
+    async def issue(self, *, purpose: Purpose, binding: str | None = None) -> str:
         if not isinstance(purpose, Purpose):
             raise TypeError("Expected a code purpose")
+        if binding is not None and (not binding or purpose is not Purpose.VERIFICATION):
+            raise ValueError("Only verification codes accept a nonempty binding")
         code_format = await self._code_format()
         if code_format is None:
             raise ValueError("Provider unavailable for codes")
@@ -62,7 +69,7 @@ class Codes(CodesPort):
             select(
                 schema_functions.issue_code_function(
                     self._account_pk, self._identifier_pk, self._provider, purpose.value,
-                    code_id, self._code_hmac(code, code_format, purpose),
+                    code_id, self._code_hmac(code, code_format, purpose), binding_hash(binding),
                 )
             )
         )
@@ -71,7 +78,7 @@ class Codes(CodesPort):
             raise ValueError("Identifier unavailable for this code")
         return code
 
-    async def verify(self, code: str, *, purpose: Purpose) -> bool:
+    async def verify(self, code: str, *, purpose: Purpose, binding: str | None = None) -> bool:
         if not isinstance(purpose, Purpose):
             raise TypeError("Expected a code purpose")
         if not code.isascii():
@@ -79,8 +86,7 @@ class Codes(CodesPort):
         code_format = await self._code_format()
         if code_format is None:
             return False
-        # Pin numeric submissions too, even if the code is replaced after lookup.
-        code_id = self._verification_id
+        code_id = None
         if code_format == "token":
             identifier, _, secret = code.partition(".")
             if not secret:
@@ -89,14 +95,12 @@ class Codes(CodesPort):
                 code_id = UUID(hex=identifier)
             except ValueError:
                 return False
-            if self._verification_id is not None and code_id != self._verification_id:
-                return False
 
         command = (
             select(
                 schema_functions.verify_code_function(
                     self._account_pk, self._identifier_pk, self._provider, purpose.value,
-                    code_id, self._code_hmac(code, code_format, purpose),
+                    code_id, self._code_hmac(code, code_format, purpose), binding_hash(binding),
                 )
             )
         )

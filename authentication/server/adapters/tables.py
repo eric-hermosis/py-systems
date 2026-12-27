@@ -167,6 +167,8 @@ codes = Table(
     Column("identifier_pk", BigInteger, ForeignKey(identifiers.columns.identifier_pk, ondelete="CASCADE"), nullable=False),
     Column("code_purpose", Text, CheckConstraint("code_purpose IN ('verification', 'login')"), nullable=False),
     Column("code_hmac", BYTEA, CheckConstraint("octet_length(code_hmac) = 32"), nullable=False),
+    Column("code_binding_hash", BYTEA, CheckConstraint("octet_length(code_binding_hash) = 32")),
+    CheckConstraint("code_binding_hash IS NULL OR code_purpose = 'verification'"),
     Column(
         "code_attempts",
         Integer,
@@ -194,18 +196,11 @@ Index(
     unique=True,
     postgresql_where=and_(codes.columns.code_used_at.is_(None), codes.columns.code_revoked_at.is_(None)),
 )
- 
-registrations = Table(
-    "registrations_table",
-    metadata,
-    Column("registration_hash", BYTEA, CheckConstraint("octet_length(registration_hash) = 32"), primary_key=True),
-    Column(
-        "code_id",
-        UUID(as_uuid=True),
-        ForeignKey(codes.columns.code_id, ondelete="CASCADE"),
-        nullable=False,
-        unique=True,
-    ),
+Index(
+    "code_binding_index",
+    codes.columns.code_binding_hash,
+    unique=True,
+    postgresql_where=codes.columns.code_binding_hash.is_not(None),
 )
 
 open_verifications_view = table(
@@ -214,7 +209,7 @@ open_verifications_view = table(
     column("account_pk", accounts.columns.account_pk.type),
     column("identifier_pk", identifiers.columns.identifier_pk.type),
     column("provider_name", providers.columns.provider_name.type),
-    column("code_id", codes.columns.code_id.type),
+    column("code_binding_hash", codes.columns.code_binding_hash.type),
     schema=SCHEMA,
 )
 
@@ -254,5 +249,6 @@ login_identifiers_view = table(
 active_sessions_view = table(
     "active_sessions_view",
     *(column(field.name, field.type) for field in sessions.c),
+    column("account_id", accounts.columns.account_id.type),
     schema=SCHEMA,
 )

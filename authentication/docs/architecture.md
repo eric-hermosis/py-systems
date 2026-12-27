@@ -59,13 +59,37 @@ callers use `Registration.register` to apply enrollment checks first.
 
 | Owner | Operations and scope |
 | --- | --- |
-| [Accounts](../server/ports/accounts.py) | Create, find or delete an account and resume a bearer token. UUID lookup may return disabled accounts. |
-| [Registrations](../server/ports/registrations.py) | Resolve a handle and trusted client to the exact pending verification before the caller knows the account. |
-| [Account](../server/ports/accounts.py) | Change username, check current contact verification and commit the shared transaction. |
-| [Passwords](../server/ports/passwords.py) | Update and verify credentials. Authentication uses the repository's dummy verifier on lookup misses. |
+| [Accounts](../server/ports/accounts.py) | Create, find or delete accounts. A lookup returns the account that owns the requested identifier, session or verification. UUID lookup may return disabled accounts. |
+| [Account](../server/ports/accounts.py) | Change username, verify a bound contact, check verification status and commit the shared transaction. |
+| [Passwords](../server/ports/passwords.py) | Update and verify credentials, including the dummy check on a password lookup miss. |
 | [Emails](../server/ports/emails.py) and [Phones](../server/ports/phones.py) | Manage contacts within an account. The individual contact owns its verification timestamp. |
-| [Codes](../server/ports/codes.py) | Issue and consume one contact's codes. Each call specifies verification or login. |
-| [Sessions](../server/ports/sessions.py) | Issue, list and revoke sessions for one account. The authentication service decides when credentials justify issuance. |
+| [Codes](../server/ports/codes.py) | Issue and consume one contact's codes. Each call specifies verification or login. A bound verification requires the same binding at both steps. |
+| [Sessions](../server/ports/sessions.py) | Issue, resume, list and revoke sessions for one account. The authentication service decides when credentials justify issuance. |
+
+Account lookup leaves session activity and verification attempts unchanged.
+The service retrieves the owner first, then asks that account to act.
+For example, `Authentication.resume` uses this sequence.
+
+```python
+async def resume(accounts, token):
+    account = await accounts.read(session=token)
+    if account is None:
+        return None
+    session = await account.sessions.resume(token)
+    if session is None:
+        return None
+    await account.save()
+    return account, session
+```
+
+The second check matters because the session can expire or be revoked
+after lookup. Contact verification similarly checks the binding again when
+consuming the code.
+
+For password login, `accounts.for_password(username=name)` returns a candidate
+even on a miss. In that case the candidate is a disabled account whose
+`passwords.verify(password)` performs the dummy check and always returns
+`False`. Only login identifiers are valid for this lookup.
 
 Keep public account and session UUIDs separate from private database keys.
 A UUID identifies a record. A resumed bearer token establishes the acting
@@ -86,18 +110,20 @@ sequenceDiagram
     C->>R: request_code(phone, client)
     R->>P: Create account and pending phone
     P->>D: Insert account and identifier
-    R->>P: Issue verification code and bind handle to client
-    P->>D: Store code digest and registration binding
+    R->>R: Generate handle and combine it with the trusted client
+    R->>P: Issue verification code with binding
+    P->>D: Store both digests on the code
     R->>P: account.save()
     P->>D: Commit
     R-->>C: Handle and private delivery code
     Note over C: Deliver code privately, return only the handle
     C->>R: verify(handle, submitted, client)
-    R->>P: Resolve active binding
+    R->>P: accounts.read(verification=binding)
     alt Missing, expired or wrong client
         R-->>C: None
     else Matching pending verification
-        R->>P: Verify against original code
+        P-->>R: Account
+        R->>P: account.verify(submitted, binding=binding)
         P->>D: Record attempt and claim ownership if valid
         R->>P: account.save()
         P->>D: Commit even on rejected proof

@@ -129,7 +129,7 @@ CREATE INDEX sessions_by_account_index ON sessions_table(account_pk);
 CREATE INDEX sessions_expiration_index ON sessions_table(session_expires_at);
  
 CREATE VIEW active_sessions_view AS
-    SELECT session.*
+    SELECT session.*, account_id
     FROM sessions_table AS session
     JOIN accounts_table USING (account_pk)
     WHERE account_disabled_at IS NULL
@@ -140,12 +140,14 @@ CREATE TABLE codes_table (
     code_pk bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     code_id uuid NOT NULL UNIQUE, 
     code_hmac bytea NOT NULL CHECK (octet_length(code_hmac) = 32),
+    code_binding_hash bytea CHECK (octet_length(code_binding_hash) = 32),
     code_attempts integer NOT NULL DEFAULT 0 CHECK (code_attempts BETWEEN 0 AND 5),
     code_created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
     code_expires_at timestamptz NOT NULL,
     code_used_at timestamptz,
     code_revoked_at timestamptz,
     code_purpose text NOT NULL CHECK (code_purpose IN ('verification', 'login')),
+    CHECK (code_binding_hash IS NULL OR code_purpose = 'verification'),
     identifier_pk bigint NOT NULL REFERENCES identifiers_table(identifier_pk) ON DELETE CASCADE,
     CHECK (code_expires_at > code_created_at),
     CHECK (code_used_at IS NULL OR code_revoked_at IS NULL)
@@ -155,18 +157,16 @@ CREATE INDEX codes_by_identifier_index ON codes_table(identifier_pk);
 CREATE UNIQUE INDEX one_open_code_per_identifier_index ON codes_table(identifier_pk)
     WHERE code_used_at IS NULL AND code_revoked_at IS NULL;
 
--- The underlying code controls the lifetime of a pending registration.
-CREATE TABLE registrations_table (
-    registration_hash bytea PRIMARY KEY CHECK (octet_length(registration_hash) = 32),
-    code_id uuid NOT NULL UNIQUE REFERENCES codes_table(code_id) ON DELETE CASCADE
-);
+CREATE UNIQUE INDEX code_binding_index ON codes_table(code_binding_hash)
+    WHERE code_binding_hash IS NOT NULL;
 
 CREATE VIEW open_verifications_view AS
-    SELECT account_id, account_pk, identifier_pk, provider_name, code_id
+    SELECT account_id, account_pk, identifier_pk, provider_name, code_binding_hash
     FROM codes_table
     JOIN identifiers_table USING (identifier_pk)
     JOIN accounts_table USING (account_pk)
     WHERE code_purpose = 'verification'
+      AND code_binding_hash IS NOT NULL
       AND provider_name IN ('email', 'phone')
       AND account_disabled_at IS NULL
       AND identifier_verified_at IS NULL
@@ -264,7 +264,8 @@ CREATE FUNCTION issue_code_function(
     target_provider text,
     purpose text,
     new_code_id uuid,
-    new_code_hmac bytea
+    new_code_hmac bytea,
+    new_binding_hash bytea
 )
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, authentication_schema, pg_temp
@@ -300,9 +301,9 @@ BEGIN
       AND code_used_at IS NULL AND code_revoked_at IS NULL;
 
     INSERT INTO codes_table (
-        identifier_pk, code_purpose, code_id, code_hmac, code_created_at, code_expires_at
+        identifier_pk, code_purpose, code_id, code_hmac, code_binding_hash, code_created_at, code_expires_at
     ) VALUES (
-        target_identifier_pk, purpose, new_code_id, new_code_hmac,
+        target_identifier_pk, purpose, new_code_id, new_code_hmac, new_binding_hash,
         issued_at, issued_at + interval '10 minutes'
     );
     RETURN true;
@@ -315,7 +316,8 @@ CREATE FUNCTION verify_code_function(
     target_provider text,
     purpose text,
     submitted_code_id uuid,
-    submitted_code_hmac bytea
+    submitted_code_hmac bytea,
+    submitted_binding_hash bytea
 )
 RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, authentication_schema, pg_temp
@@ -360,6 +362,7 @@ BEGIN
         END
     WHERE identifier_pk = target_identifier_pk
       AND code_purpose = purpose
+      AND code_binding_hash IS NOT DISTINCT FROM submitted_binding_hash
       AND (code_id = submitted_code_id OR (code_format = 'numeric' AND submitted_code_id IS NULL))
       AND code_used_at IS NULL
       AND code_revoked_at IS NULL
@@ -399,8 +402,8 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION append_password_function(integer,bigint,text),
     append_username_function(integer,bigint,bytea),
-    issue_code_function(integer,bigint,text,text,uuid,bytea),
-    verify_code_function(integer,bigint,text,text,uuid,bytea) FROM PUBLIC;
+    issue_code_function(integer,bigint,text,text,uuid,bytea,bytea),
+    verify_code_function(integer,bigint,text,text,uuid,bytea,bytea) FROM PUBLIC;
 COMMIT;
 
 -- Example grants for a dedicated, trusted backend role (create it separately).
@@ -410,15 +413,14 @@ COMMIT;
 -- GRANT SELECT ON authentication_schema.current_password_view, authentication_schema.login_identifiers_view,
 --     authentication_schema.active_sessions_view, authentication_schema.providers_table TO auth_app;
 -- GRANT SELECT ON authentication_schema.open_verifications_view TO auth_app;
--- GRANT SELECT, INSERT ON authentication_schema.registrations_table TO auth_app;
 -- GRANT SELECT, DELETE, INSERT (account_pk,provider_name,identifier_value,identifier_hmac)
 --     ON authentication_schema.identifiers_view TO auth_app;
 -- GRANT INSERT (account_pk,session_token_hash,session_expires_at),
 --     SELECT, UPDATE (session_last_used_at,session_revoked_at) ON authentication_schema.sessions_table TO auth_app;
 -- GRANT EXECUTE ON FUNCTION authentication_schema.append_password_function(integer,bigint,text),
 --     authentication_schema.append_username_function(integer,bigint,bytea),
---     authentication_schema.issue_code_function(integer,bigint,text,text,uuid,bytea),
---     authentication_schema.verify_code_function(integer,bigint,text,text,uuid,bytea) TO auth_app;
+--     authentication_schema.issue_code_function(integer,bigint,text,text,uuid,bytea,bytea),
+--     authentication_schema.verify_code_function(integer,bigint,text,text,uuid,bytea,bytea) TO auth_app;
 
 -- Keep username, email, phone and code keys independent. Hold the login
 -- lookup locks until session issuance commits. Only store session token digests.

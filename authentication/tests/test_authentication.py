@@ -87,6 +87,10 @@ async def test_login_requires_one_supported_identifier(accounts: Accounts):
     with pytest.raises(TypeError):
         await authentication.login(id="alice", password="password")
     with pytest.raises(TypeError):
+        await authentication.login(session="token", password="password")
+    with pytest.raises(TypeError):
+        await authentication.login(verification="binding", password="password")
+    with pytest.raises(TypeError):
         await authentication.login(username="alice", email="alice@example.com", password="password")
 
 

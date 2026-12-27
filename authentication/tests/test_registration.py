@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.adapters import tables
 from server.ports.accounts import Accounts
-from server.ports.codes import Purpose
 from server.services.authentication import Authentication
 from server.services.registration import Registration
 
@@ -28,6 +27,7 @@ async def test_register_email(accounts: Accounts):
     handle, code = await registration.request_code(client="first", email=address, password=password)
     assert await authentication.login(email=address, password=password) is None
     assert await registration.verify(handle, code, client="second") is None
+    assert await registration.verify(handle[:-1], code, client=handle[-1] + "first") is None
     assert await registration.verify("0" * 64, code, client="first") is None
 
     account = await Registration(accounts).verify(handle, code, client="first")
@@ -65,9 +65,12 @@ async def test_duplicate_registration_cannot_take_ownership(accounts: Accounts):
     owner = await registration.verify(first, code, client="first")
     assert owner is not None
     assert await registration.verify(other, other_code, client="second") is None
-    assert await accounts.registrations.read(other, client="second") is None
     found = await accounts.read(phone=number)
     assert found is not None and found.id == owner.id
+
+    # Losing the claim consumes the proof even if the number becomes available.
+    await accounts.delete(owner)
+    assert await registration.verify(other, other_code, client="second") is None
 
 
 async def test_registration_attempts_persist(accounts: Accounts, session: AsyncSession):
@@ -85,7 +88,7 @@ async def test_registration_expires_with_its_code(accounts: Accounts, session: A
     now = func.statement_timestamp()
     command = (
         update(tables.codes)
-        .where(tables.codes.columns.code_id.in_(select(tables.registrations.columns.code_id)))
+        .where(tables.codes.columns.code_binding_hash.is_not(None))
         .values(
             code_created_at=now - timedelta(minutes=11),
             code_expires_at=now - timedelta(minutes=1),
@@ -93,22 +96,6 @@ async def test_registration_expires_with_its_code(accounts: Accounts, session: A
     )
     await session.execute(command)
     assert await registration.verify(handle, code, client="first") is None
-
-
-async def test_registration_bound_to_original_code(accounts: Accounts):
-    account = await accounts.create()
-    phone = await account.phones.create("+12025550100")
-    await phone.codes.issue(purpose=Purpose.VERIFICATION)
-    handle = await accounts.registrations.create(phone, client="first")
-    pending = await accounts.registrations.read(handle, client="first")
-    assert pending is not None
-    _, original = pending
-    replacement = await phone.codes.issue(purpose=Purpose.VERIFICATION)
-    assert not await original.verify(replacement, purpose=Purpose.VERIFICATION)
-    assert await accounts.registrations.read(handle, client="first") is None
-    second = await accounts.registrations.create(phone, client="first")
-    await account.phones.delete(phone)
-    assert await accounts.registrations.read(second, client="first") is None
 
 
 async def test_registration_requires_usable_credentials(accounts: Accounts):
@@ -140,9 +127,7 @@ async def test_failed_enrollment_rolls_back_with_request(accounts: Accounts, ses
 async def test_disabled_account_cannot_complete_registration(accounts: Accounts, session: AsyncSession):
     registration = Registration(accounts)
     handle, code = await registration.request_code(client="first", phone="+12025550100")
-    pending = await accounts.registrations.read(handle, client="first")
-    assert pending is not None
-    account_id, _ = pending
+    account_id = await session.scalar(select(tables.open_verifications_view.columns.account_id))
     command = (
         update(tables.accounts)
         .where(tables.accounts.columns.account_id == account_id)

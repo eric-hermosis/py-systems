@@ -69,9 +69,10 @@ async def test_add_password_provider(keys: Cryptography, session: AsyncSession):
         await unconfigured.login(employee_id="e123", password="password")
 
 
-def test_password_lookup_cannot_override_email(keys: Cryptography, session: AsyncSession):
+@pytest.mark.parametrize("name", ["email", "session", "verification"])
+def test_password_lookup_cannot_override_builtins(name: str, keys: Cryptography, session: AsyncSession):
     with pytest.raises(ValueError, match="built-in keyword"):
-        PostgresAccounts(keys, session, password_lookups={"email": str.encode})
+        PostgresAccounts(keys, session, password_lookups={name: str.encode})
 
 
 async def test_provider_settings_apply_to_existing_identifiers(accounts: Accounts, session: AsyncSession):

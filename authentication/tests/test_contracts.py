@@ -2,13 +2,12 @@ from inspect import iscoroutinefunction, signature
 
 import pytest
 
-from server.adapters import accounts, codes, emails, passwords, phones, registrations, sessions
+from server.adapters import accounts, codes, emails, passwords, phones, sessions
 from server.ports.accounts import Accounts
 from server.ports.codes import Codes
 from server.ports.emails import Emails
 from server.ports.passwords import Passwords
 from server.ports.phones import Phones
-from server.ports.registrations import Registrations
 from server.ports.sessions import Sessions
 
 
@@ -20,7 +19,6 @@ from server.ports.sessions import Sessions
         (Emails, emails.Emails),
         (Passwords, passwords.Passwords),
         (Phones, phones.Phones),
-        (Registrations, registrations.Registrations),
         (Sessions, sessions.Sessions),
     ],
 )

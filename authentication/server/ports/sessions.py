@@ -27,6 +27,14 @@ class Sessions(ABC):
         """Create a session after authentication. Return None for an unavailable account."""
 
     @abstractmethod
+    async def resume(self, token: str) -> Session | None:
+        """Record activity and return the session without its bearer token.
+
+        Return None for a foreign, unknown, malformed, revoked, idle or expired
+        token or a disabled account. Recheck eligibility even after a lookup.
+        """
+
+    @abstractmethod
     async def list(self) -> builtins.list[Session]:
         """Return active sessions in creation order without tokens or activity updates."""
 

@@ -4,7 +4,7 @@ from hashlib import sha256
 from secrets import token_bytes
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, insert, literal, select, update
+from sqlalchemy import ColumnElement, and_, func, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.adapters.tables import accounts, active_sessions_view, sessions
@@ -12,7 +12,7 @@ from server.ports import sessions as session_ports
 from server.ports.sessions import IDLE_TIMEOUT, LIFETIME
 
 
-def token_hash(token: str) -> bytes | None:
+def active_token(token: str) -> ColumnElement[bool] | None:
     if len(token) != 64:
         return None
     try:
@@ -21,11 +21,15 @@ def token_hash(token: str) -> bytes | None:
         return None
     if raw.hex() != token:
         return None
-    return sha256(raw).digest()
+    return and_(
+        active_sessions_view.columns.session_token_hash == sha256(raw).digest(),
+        recently_used(),
+    )
 
 
 def recently_used() -> ColumnElement[bool]:
     return active_sessions_view.columns.session_last_used_at > func.statement_timestamp() - IDLE_TIMEOUT
+
 
 class Session:
     def __init__(
@@ -81,6 +85,40 @@ class Sessions(session_ports.Sessions):
             id=row.session_id,
             account_id=self._account_id,
             token=token.hex(),
+            created_at=row.session_created_at,
+            last_used_at=row.session_last_used_at,
+            expires_at=row.session_expires_at,
+        )
+
+    async def resume(self, token: str) -> session_ports.Session | None:
+        active = active_token(token)
+        if active is None:
+            return None
+
+        command = (
+            update(sessions)
+            .where(sessions.columns.account_pk == self._account_pk)
+            .where(sessions.columns.session_pk == active_sessions_view.columns.session_pk)
+            .where(active)
+            .where(sessions.columns.session_revoked_at.is_(None))
+            .values(session_last_used_at=func.greatest(
+                sessions.columns.session_last_used_at, func.statement_timestamp()
+            ))
+            .returning(
+                sessions.columns.session_id,
+                sessions.columns.session_created_at,
+                sessions.columns.session_last_used_at,
+                sessions.columns.session_expires_at,
+            )
+        )
+        result = await self._async_session.execute(command)
+        row = result.one_or_none()
+        if row is None:
+            return None
+
+        return Session(
+            id=row.session_id,
+            account_id=self._account_id,
             created_at=row.session_created_at,
             last_used_at=row.session_last_used_at,
             expires_at=row.session_expires_at,

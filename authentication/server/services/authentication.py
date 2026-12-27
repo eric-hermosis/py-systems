@@ -50,7 +50,7 @@ class Authentication:
         a phone. Raise TypeError for unsupported combinations. Invalid
         credentials or malformed identifiers return None.
         """
-        if len(identifier) != 1 or "id" in identifier:
+        if len(identifier) != 1:
             raise TypeError("Pass exactly one login identifier")
         if code is not None:
             if "phone" not in identifier or password is not None or not isinstance(code, str):
@@ -66,14 +66,7 @@ class Authentication:
         else:
             if not isinstance(password, (str, bytes)):
                 raise TypeError("Supply a password or a phone sign-in code")
-            try:
-                account = await self._accounts.read(**identifier)
-            except ValueError:
-                account = None
-
-            if account is None:
-                await self._accounts.dummy_passwords.retain(password)
-                return None
+            account = await self._accounts.for_password(**identifier)
             if not await account.passwords.verify(password):
                 return None
 
@@ -86,11 +79,14 @@ class Authentication:
 
     async def resume(self, token: str) -> tuple[Account, Session] | None:
         """Resume an active session and persist its activity time."""
-        resumed = await self._accounts.resume(token)
-        if resumed is None:
+        account = await self._accounts.read(session=token)
+        if account is None:
             return None
 
-        account, session = resumed
+        session = await account.sessions.resume(token)
+        if session is None:
+            return None
+
         await account.save()
         return account, session
 
