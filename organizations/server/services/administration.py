@@ -51,6 +51,28 @@ class Administration:
             raise Denied
         return organization, member
 
+    async def delegation(self, actor: UUID, id: UUID, scopes: frozenset[str]) -> tuple[UUID, str]:
+        """Resolve live membership and check every requested operation under one shared lock."""
+        organization = await self._organizations.read(id, write=False)
+        if organization is None or not scopes:
+            raise Denied
+        member = await organization.members.active(actor)
+        if member is None or not all(self._access.allows(member.role, scope) for scope in scopes):
+            raise Denied
+        return member.id, organization.name
+
+    async def directory(self, actor: UUID, id: UUID, member_id: UUID) -> builtins.list[Member]:
+        organization, member = await self._authorize(actor, id, "members.read", write=False)
+        if member.id != member_id:
+            raise Denied
+        return [item for item in await organization.members.list() if item.status == "active"]
+
+    async def activity(self, actor: UUID, id: UUID, member_id: UUID) -> builtins.list[Entry]:
+        organization, member = await self._authorize(actor, id, "activity.read", write=False)
+        if member.id != member_id:
+            raise Denied
+        return await organization.entries.list()
+
     async def workspace(self, actor: UUID, id: UUID) -> Workspace:
         organization, member = await self._authorize(actor, id, "members.read", write=False)
         roles = {role.name: sorted(role.permissions) for role in self._access.roles}

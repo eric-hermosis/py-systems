@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="same-origin">
+    <title>Review access · Hermosys</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<main class="account">
+    <section class="card">
+        {% if csrf_token %}
+        <h1>Allow {{ client.name }} to access {{ organization }}?</h1>
+        <p>Only continue if you recognize this application and started this request.</p>
+        <dl>
+            <dt>Your account</dt><dd>{{ subject }}</dd>
+            <dt>Organization ID</dt><dd>{{ organization_id }}</dd>
+            <dt>Application ID</dt><dd>{{ client.id }}</dd>
+            <dt>Return address</dt><dd>{{ client.redirect_uri }}</dd>
+        </dl>
+        <h2>Requested access</h2>
+        <ul>
+            {% for description in descriptions %}<li>{{ description }}</li>{% endfor %}
+        </ul>
+        <p>Access lasts up to five minutes.{% if client.refreshable %} This application can renew access for up to one hour.{% endif %} Signing out ends access.</p>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
+            <button type="submit" name="decision" value="approve">Allow access</button>
+        </form>
+        {% else %}
+        <h1>Review a request from {{ client.name }}</h1>
+        <p>If you need to <a href="/sign-in" target="_blank" rel="noreferrer">sign in</a>, do so in the new tab, then return here.</p>
+        <a href="{{ continuation }}">Continue to review access</a>
+        {% endif %}
+    </section>
+</main>
+</body>
+</html>

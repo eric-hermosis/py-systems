@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 
 from authorization.public import Access
 from authorization.server.adapters.roles import Roles
@@ -20,6 +20,8 @@ async def get_actor(current: CurrentSession) -> UUID:
 
 
 async def check_write(request: Request, token: Bearer, challenges: FormTokens) -> None:
+    if "authorization" in request.headers:
+        raise HTTPException(401, "This endpoint requires a browser session")
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         await check_challenge(request, {}, challenges, "session:" + token)
 

@@ -36,7 +36,14 @@ def _reject(request: Request, api: API) -> int | None:
         return 400
     if request.method in {"GET", "HEAD", "OPTIONS"}:
         return None
-    if not _same_origin(request, api.public_origin):
+    # A composed application may register POST endpoints for non-browser clients.
+    # Never relax browser checks for a request carrying cookies or browser origin signals.
+    machine_request = (
+        request.method == "POST"
+        and request.scope["path"] in getattr(request.app.state, "machine_posts", ())
+        and not any(name in request.headers for name in ("cookie", "origin", "referer", "sec-fetch-site"))
+    )
+    if not machine_request and not _same_origin(request, api.public_origin):
         return 403
     lengths = request.headers.getlist("content-length")
     if lengths:

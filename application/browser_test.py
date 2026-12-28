@@ -9,6 +9,7 @@ import uvicorn
 from application.testing import ROOT, test_engine
 from application.bootstrap import seed
 from application.entrypoint import create_app
+from authorization.server.settings import Registration, Settings as AuthorizationSettings
 from server.settings import API, Settings
 
 
@@ -18,7 +19,13 @@ async def run() -> None:
         await seed(engine, settings)
         with TemporaryDirectory(dir=ROOT / ".local") as temporary:
             inbox = Path(temporary) / "inbox"
-            app = create_app(settings, engine=engine, inbox=inbox)
+            authorization = AuthorizationSettings(clients=(
+                Registration(
+                    id="reports", name="Reports", redirect_uri="https://127.0.0.1:8101/callback",
+                    scopes=frozenset({"members.read"}),
+                ),
+            ))
+            app = create_app(settings, engine=engine, inbox=inbox, authorization=authorization)
             pointer = ROOT / ".local/browser-inbox"
             pointer.write_text(str(inbox))
             try:

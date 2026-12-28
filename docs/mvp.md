@@ -1,6 +1,6 @@
 # Local administration MVP plan
 
-1. **Local runtime.** Reuse the existing authentication package, uv lock,
+1. **Local runtime.** Use the shared uv workspace and the authentication package,
    templates and FastAPI factory. Start an isolated local PostgreSQL cluster
    and a loopback-only HTTPS server. Separate development and test databases,
    credentials and schemas. Keep all generated state in ignored directories.
@@ -32,6 +32,11 @@ but their definitions are code. Organizations depends on authorization's
 public interface. Authentication and authorization are independent. Only
 the application wires all three. The existing authentication package keeps
 its standalone `server` import path via the launcher.
+
+The [OAuth profile](../authorization/README.md) adds a separate authorization
+schema, grants and scoped JWTs for delegated reads. The application mediates
+the approving login and current membership without adding a service dependency.
+The built-in browser still uses sessions and CSRF.
 
 A later deployment could use one Python web process serving the compiled
 assets and one PostgreSQL instance. Real email delivery, certificate trust,

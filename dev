@@ -63,6 +63,7 @@ fi
 source "$state/keys"
 export DATABASE_HOST="$state" DATABASE_PORT=5432 DATABASE_DRIVER=postgresql+asyncpg
 export DATABASE_USER=dev_user DATABASE_ACCOUNT=dev_user DATABASE_NAME=dev_database DATABASE_PASSWORD=local
+export AUTHORIZATION_SCHEMA=authorization_schema
 export AUTHENTICATION_SCHEMA=authentication_schema ORGANIZATIONS_SCHEMA=organizations_schema
 export TEST_DATABASE_URI="postgresql+asyncpg://test_user@/test_database?host=$state"
 if [[ ${1:-} == test || ${1:-} == e2e ]]; then
@@ -70,8 +71,12 @@ if [[ ${1:-} == test || ${1:-} == e2e ]]; then
 fi
 export PYTHONPATH="$root/authentication:$root"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$state/uv}"
-python=$root/authentication/.venv/bin/python
-if [[ ! -x $python ]]; then uv sync --project authentication --locked; fi
+uv sync --all-packages --locked --quiet
+python=$root/.venv/bin/python
+export AUTHORIZATION_SIGNING_KEY="${AUTHORIZATION_SIGNING_KEY:-$state/authorization.pem}"
+if [[ $AUTHORIZATION_SIGNING_KEY == "$state/authorization.pem" && ! -f $AUTHORIZATION_SIGNING_KEY ]]; then
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$AUTHORIZATION_SIGNING_KEY" 2>/dev/null
+fi
 if [[ ! -f $state/cert.pem ]] || ! openssl x509 -checkend 86400 -noout -in "$state/cert.pem" >/dev/null; then
     openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj /CN=localhost \
         -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
@@ -80,6 +85,7 @@ fi
 case "${1:-start}" in
     test)
         (cd authentication && "$python" -m pytest -q)
+        (cd authorization && "$python" -m pytest -q)
         exec "$python" -m pytest -q tests
         ;;
     db) exec psql -X -U dev_user -d dev_database ;;

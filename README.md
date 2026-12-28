@@ -8,7 +8,7 @@ different role in each. Registering an account alone grants no access.
 
 **The MVP runs locally with synthetic data.** One FastAPI process serves
 the Jinja authentication forms, the compiled React workspace and the JSON
-API. PostgreSQL stores accounts, sessions and organization data.
+API. PostgreSQL stores accounts, sessions, OAuth grants and organization data.
 
 | Area | Available today |
 | --- | --- |
@@ -16,6 +16,7 @@ API. PostgreSQL stores accounts, sessions and organization data.
 | Organizations | Create an organization from the terminal, switch workspaces, rename an organization and transfer ownership. |
 | Membership | Issue, revoke and accept expiring invitations. Change roles, suspend, restore or remove members. |
 | Permissions | Inspect the permission matrix. The server checks the actor’s role in the selected organization on each protected operation. |
+| OAuth | Register public clients, approve read scopes for one organization and issue short-lived JWT access tokens. |
 | Activity | Review organization changes in the activity log. Each change and its log entry commit together. |
 
 ### Known limits
@@ -62,6 +63,14 @@ The launcher seeds accounts only when it creates the organization schema.
 Existing databases keep their original usernames and membership changes.
 
 ![Owner view of the sample organization](docs/screenshots/members.png)
+
+## Try OAuth delegation
+
+Authentication keeps browser sessions. The [authorization service](authorization/README.md)
+issues signed access tokens for the active directory and activity log. The
+launcher registers no clients by default. Follow the [client setup](authorization/README.md#register-a-public-client)
+to configure an HTTPS callback, or run `./dev e2e` to try a disposable client.
+The existing workspace requires no tokens in JavaScript.
 
 ## Try enrollment and removal
 
@@ -120,7 +129,7 @@ ownership before disabling a sole owner or re-enable it from the terminal.
 ## Develop and test
 
 After the first local launch, run these commands from the repository root.
-The backend suite covers authentication, organization workflows and HTTP
+The backend suite covers authentication, OAuth, organization workflows and HTTP
 requests against PostgreSQL. The frontend uses Vitest for component tests
 and Playwright for browser journeys.
 

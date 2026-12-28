@@ -6,10 +6,12 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application import oauth
 from application.bootstrap import DEMO_PASSWORD
 from application.controllers import router
 from application.graph import DEPENDENCIES, build_order
 from application.http import conflict, denied, redirect_loopback
+from authorization.server.settings import Settings as AuthorizationSettings
 from organizations.server.ports.organizations import Conflict, Denied
 from server.entrypoint import create_app as authentication_app
 from server.settings import Settings
@@ -19,7 +21,8 @@ DIST = ROOT / "web" / "dist"
 
 
 def create_app(
-    settings: Settings | None = None, *, engine: AsyncEngine | None = None, inbox: Path = ROOT / ".local/inbox"
+    settings: Settings | None = None, *, engine: AsyncEngine | None = None, inbox: Path = ROOT / ".local/inbox",
+    authorization: AuthorizationSettings | None = None,
 ) -> FastAPI:
     build_order(DEPENDENCIES)
     app = authentication_app(settings, engine=engine)
@@ -29,6 +32,7 @@ def create_app(
         app.state.demo_password = DEMO_PASSWORD
         app.middleware("http")(redirect_loopback)
     app.include_router(router)
+    oauth.install(app, authorization or AuthorizationSettings())
     app.add_exception_handler(Conflict, conflict)
     app.add_exception_handler(Denied, denied)
     app.mount("/assets", StaticFiles(directory=DIST / "assets", check_dir=False), name="assets")

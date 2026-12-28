@@ -36,7 +36,7 @@ async def initialize(engine: AsyncEngine) -> bool:
     created = False
     async with engine.connect() as connection:
         raw = await connection.get_raw_connection()
-        for service in ("authentication", "organizations"):
+        for service in ("authentication", "authorization", "organizations"):
             query = (
                 select(func.to_regnamespace(f"{service}_schema").is_not(None))
             )

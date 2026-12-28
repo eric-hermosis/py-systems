@@ -7,7 +7,7 @@ export default defineConfig({
   timeout: 20000,
   use: { baseURL, ignoreHTTPSErrors: true },
   webServer: {
-    command: "cd .. && exec authentication/.venv/bin/python -m application.browser_test",
+    command: "cd .. && exec .venv/bin/python -m application.browser_test",
     url: baseURL + "/app",
     ignoreHTTPSErrors: true,
     gracefulShutdown: { signal: "SIGINT", timeout: 5000 },

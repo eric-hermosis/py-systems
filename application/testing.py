@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import DropSchema
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMAS = {service: f"test_{uuid4().hex}" for service in ("authentication", "organizations")}
+SCHEMAS = {service: f"test_{uuid4().hex}" for service in ("authentication", "authorization", "organizations")}
 for service, schema in SCHEMAS.items():
     environ[f"{service.upper()}_SCHEMA"] = schema
 

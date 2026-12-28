@@ -353,6 +353,21 @@
         "title": "Workspace",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "OAuth2AuthorizationCodeBearer": {
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize",
+            "scopes": {
+              "activity.read": "Read the activity log, including actors and subjects of changes.",
+              "members.read": "Read the active directory, including names, roles and email addresses."
+            },
+            "tokenUrl": "/oauth/token"
+          }
+        },
+        "type": "oauth2"
+      }
     }
   },
   "info": {
@@ -504,6 +519,57 @@
         "summary": "Rename"
       }
     },
+    "/api/organizations/{id}/activity": {
+      "get": {
+        "operationId": "delegatedActivity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Activity"
+                  },
+                  "title": "Response Delegatedactivity",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": [
+              "activity.read"
+            ]
+          }
+        ],
+        "summary": "Activity"
+      }
+    },
     "/api/organizations/{id}/invitations": {
       "post": {
         "operationId": "invite",
@@ -588,6 +654,57 @@
           }
         },
         "summary": "Revoke"
+      }
+    },
+    "/api/organizations/{id}/members": {
+      "get": {
+        "operationId": "delegatedMembers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  },
+                  "title": "Response Delegatedmembers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2AuthorizationCodeBearer": [
+              "members.read"
+            ]
+          }
+        ],
+        "summary": "Members"
       }
     },
     "/api/organizations/{id}/members/{member_id}": {
