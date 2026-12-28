@@ -3,11 +3,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.adapters import tables
-from server.ports.accounts import Accounts
+from server.ports.accounts import Accounts, UsernameTaken
 from server.ports.codes import Purpose
 
 
@@ -514,7 +514,7 @@ async def test_username_conflict_preserves_previous_owner(accounts: Accounts, se
     await first.update("alice")
     await other.update("bob")
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(UsernameTaken):
         async with session.begin_nested():
             await other.update("alice")
 

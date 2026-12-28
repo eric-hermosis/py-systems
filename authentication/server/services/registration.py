@@ -1,36 +1,58 @@
+from asyncio import to_thread
+from collections.abc import Container
 from secrets import token_hex
+
+from zxcvbn import zxcvbn
 
 from server.ports.accounts import Account, Accounts
 from server.ports.codes import Purpose
+from server.ports.limits import Action, Limits
 
 _HANDLE_BYTES = 32
+
+
+class InvalidCredentials(ValueError):
+    """The submitted username or new password does not meet enrollment policy."""
 
 
 class Registration:
     """Enroll a new account without creating a session or merging identities."""
 
-    def __init__(self, accounts: Accounts) -> None:
-        self._accounts = accounts
+    max_username_length = 128
+    min_password_length = 15
+    max_password_length = 72
 
-    @staticmethod
-    def _check_password(password: str | bytes) -> None:
+    def __init__(
+        self, accounts: Accounts, *, limits: Limits | None = None, blocklist: Container[str] = ()
+    ) -> None:
+        self._accounts = accounts
+        self._limits = limits
+        self._blocklist = blocklist
+
+    async def _check_password(self, password: str | bytes) -> None:
         if not isinstance(password, (str, bytes)):
             raise TypeError("Expected a password")
         text = password.decode("utf-8") if isinstance(password, bytes) else password
-        if len(text) < 15:
-            raise ValueError("Use at least 15 characters for a new password")
+        if not self.min_password_length <= len(text) <= self.max_password_length:
+            raise InvalidCredentials("Use 15 to 72 characters for a new password")
+        strength = await to_thread(zxcvbn, text)
+        if strength["score"] < 3 or text in self._blocklist:
+            raise InvalidCredentials("Choose a less predictable password")
 
     async def register(self, *, username: str, password: str | bytes) -> Account:
         """Create and save a username and password together."""
         if not isinstance(username, str):
             raise TypeError("Expected a username")
-        if not username.strip():
-            raise ValueError("A username cannot be blank")
-        self._check_password(password)
+        if not username.strip() or len(username) > self.max_username_length:
+            raise InvalidCredentials("Use a nonblank username of at most 128 characters")
+        if self._limits is not None:
+            await self._limits.check(Action.REGISTRATION, username)
+        await self._check_password(password)
 
         account = await self._accounts.create()
-        await account.update(username)
+        # Do the same password work before a username conflict can occur.
         await account.passwords.update(password)
+        await account.update(username)
         await account.save()
         return account
 
@@ -51,7 +73,7 @@ class Registration:
         if not isinstance(client, str) or not client:
             raise ValueError("Expected a client session")
         if password is not None:
-            self._check_password(password)
+            await self._check_password(password)
 
         if isinstance(email, str) and phone is None:
             if password is None:

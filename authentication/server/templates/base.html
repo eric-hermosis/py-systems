@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{% endblock %} · Account</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <main class="{% block layout %}credentials{% endblock %}">
+        {% if request.app.state.workspace %}
+        <div class="brand hermosys">
+            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+                <path fill="#21916f" d="M1 19A17 17 0 0 1 18 2 17 17 0 0 1 1 19Z"/>
+                <path fill="#075541" d="M9 23A22 22 0 0 1 31 1 22 22 0 0 1 9 23Z"/>
+                <path fill="#4bab77" d="M4 25h25a17 17 0 0 1-25 0Z"/>
+            </svg>
+            Hermosys
+        </div>
+        {% else %}
+        <div class="brand"><span class="key" aria-hidden="true"></span> Account</div>
+        {% endif %}
+        <section class="card">
+            {% block content %}{% endblock %}
+        </section>
+    </main>
+</body>
+</html>

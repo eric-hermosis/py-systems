@@ -2,7 +2,8 @@ from collections.abc import Callable, Mapping
 from hmac import digest
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import ScalarSelect
 
@@ -87,11 +88,37 @@ class Account(account_ports.Account):
             .scalar_subquery()
         )
 
-        await self._async_session.execute(
+        command = (
             select(schema_functions.append_username_function(
                 self.pk, func.coalesce(current_version, 0), hmac
             ))
         )
+        try:
+            await self._async_session.execute(command)
+        except IntegrityError as exc:
+            if getattr(exc.orig.__cause__, "constraint_name", None) == "identifier_owner_index":
+                raise account_ports.UsernameTaken from None
+            raise
+
+    async def disable(self) -> None:
+        command = (
+            update(accounts)
+            .where(accounts.columns.account_pk == self.pk)
+            .where(accounts.columns.account_pk != 0)
+            .where(accounts.columns.account_disabled_at.is_(None))
+            .values(account_disabled_at=func.statement_timestamp())
+        )
+        await self._async_session.execute(command)
+        await self.sessions.revoke_all()
+
+    async def enable(self) -> None:
+        command = (
+            update(accounts)
+            .where(accounts.columns.account_pk == self.pk)
+            .where(accounts.columns.account_pk != 0)
+            .values(account_disabled_at=None)
+        )
+        await self._async_session.execute(command)
 
     async def save(self) -> None:
         await self._async_session.commit()

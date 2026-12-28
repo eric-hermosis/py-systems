@@ -1,0 +1,63 @@
+.layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100svh }
+.sidebar {
+  position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; padding: 0 16px;
+  background: #f5f8f5; border-right: 1px solid var(--border); overflow-y: auto; z-index: 4;
+}
+.sidebar :global(.brand) { margin: 25px 10px 26px }
+.org {
+  padding: 0 12px; min-height: 43px; gap: 10px; border-color: #dce3de; width: 100%;
+  font-weight: 580; box-shadow: 0 1px 3px #11291e08; justify-content: start;
+}
+.org span { overflow: hidden; text-overflow: ellipsis }
+.org svg:first-child { color: var(--green) }
+.org svg:last-child, .profile > svg, .sidebar nav span { margin-left: auto; color: var(--muted) }
+.label { color: #77847d; font-size: 11px; font-weight: 620; margin: 32px 12px 12px; letter-spacing: 1.1px; text-transform: uppercase }
+.sidebar nav a {
+  display: flex; gap: 12px; color: #4b5751; font-weight: 495; align-items: center;
+  height: 41px; margin: 4px 0; padding: 0 12px; border-radius: 8px; letter-spacing: -.18px;
+}
+.sidebar nav a:hover, .profile:hover { background: #ebf1ed }
+.sidebar nav a.active { background: #dcefe5; color: #096543; font-weight: 610 }
+.sidebar nav svg { width: 18px; height: 18px }
+.sidebar nav { margin-bottom: 32px }
+.sidebar :global(.landscape) { width: calc(100% + 32px); margin: auto -16px 0; flex: 0 1 auto; min-height: 0 }
+.profile {
+  display: flex; gap: 11px; align-items: center; flex: none; padding: 18px 22px;
+  margin-inline: -16px; border-top: 1px solid var(--border); background: #fbfcfb;
+}
+.profile :global(.person b) { font-size: 13px }
+.profile :global(.person small) { font-size: 12px }
+.profile :global(.avatar) { background: #c9e8d9; color: #125c45 }
+.top { display: flex; align-items: center; gap: 12px; min-height: 66px; color: #67736d; border-bottom: 1px solid var(--border); padding: 0 32px; font-size: 13px }
+.top button:last-child { margin-left: auto; padding: 0 7px }
+.top strong { color: #28352e; font-weight: 550 }
+.top svg.crumb { color: #99a49e }
+.divider { width: 1px; height: 18px; background: #dee5e0; margin-right: 5px }
+.content { padding: 38px clamp(28px, 3.55vw, 65px) 48px; margin: 0 auto; max-width: 1280px }
+.heading { display: flex; gap: 16px; justify-content: space-between; align-items: center; margin-bottom: 29px }
+.heading p { margin-top: 6px }
+.heading button { min-height: 40px; padding-inline: 16px; font-size: 14px }
+.close { display: none }
+@media (min-width: 851px) {
+  .collapsed { grid-template-columns: 100% }
+  .collapsed .sidebar { display: none }
+}
+@media (max-width: 850px) {
+  .layout { grid-template-columns: 100% }
+  .sidebar { display: none; position: fixed; width: min(300px, 86%); left: 0 }
+  .mobile .sidebar { display: flex }
+  .backdrop { position: fixed; inset: 0; border: 0; background: #10251d66; border-radius: 0; z-index: 3 }
+  .backdrop:hover { background: #10251d66 }
+  .close { display: flex; border: 0; background: transparent; box-shadow: none }
+  .top { padding: 0 18px; min-height: 56px }
+  .content { padding: 25px 20px }
+}
+@media (max-width: 580px) {
+  .content { padding-inline: 15px }
+  .top { padding-inline: 10px; gap: 7px }
+  .top button:last-child span { display: none }
+  .heading { align-items: flex-start; margin-bottom: 22px; gap: 8px }
+  .heading p { display: none }
+  .heading button { font-size: 13px; padding: 0 11px; min-height: 35px; gap: 5px }
+  .heading h1 { font-size: 25px }
+}

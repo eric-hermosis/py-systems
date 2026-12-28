@@ -11,20 +11,22 @@ PostgreSQL implementation and controls the lifetime of the database session.
 
 ## Dependency map
 
-Solid arrows show the current relationships. The dashed arrow shows the
-integration still needed for HTTP.
+FastAPI injects the services through [request dependencies](../server/controllers/dependencies.py).
+The [browser guide](browser.md) explains the HTTP and application rate limits.
 
 ```mermaid
 flowchart TD
     Caller[Python caller] --> R[Registration]
     Caller --> A[Authentication]
-    Web[FastAPI prototype] -. future controller calls .-> Services
+    Web[FastAPI controllers] --> Services
     subgraph Services[Application services]
         R
         A
     end
     R --> P[Account and related ports]
     A --> P
+    Web -->|uses| Security[CSRF and client address limits]
+    Services -->|use| Limits[Username limits]
     Caller -->|constructs| Adapter[PostgreSQL adapters]
     Adapter -->|implements| P
     Adapter -->|SQLAlchemy Core and asyncpg| DB[(PostgreSQL)]
@@ -32,7 +34,7 @@ flowchart TD
 
 | Layer | Responsibility | Where to look |
 | --- | --- | --- |
-| Transport | Render forms and route requests. The current callback and login routes are placeholders. | [Entrypoint](../server/entrypoint.py), [authentication routes](../server/endpoints/authentication.py) |
+| Transport | Render forms, validate browser requests and translate service outcomes into HTTP responses. | [Entrypoint](../server/entrypoint.py), [authentication routes](../server/controllers/authentication.py) |
 | Services | Choose a workflow, call ports and decide which outcomes to commit. | [Registration](../server/services/registration.py), [Authentication](../server/services/authentication.py) |
 | Ports | Define public types, operations and missing results. Singular objects use protocols and collections use abstract base classes. | [Account and Accounts](../server/ports/accounts.py), [Codes and Purpose](../server/ports/codes.py) |
 | Adapters | Bind collaborators, normalize identifiers, compute digests and execute SQL. | [Accounts adapter](../server/adapters/accounts.py), [table metadata](../server/adapters/tables.py) |
@@ -49,13 +51,14 @@ already know their owner and share the same database session.
 
 ```python
 account = await accounts.create()
-await account.update(username)
 await account.passwords.update(password)
+await account.update(username)
 await account.save()
 ```
 
 This is the persistence sequence inside username registration. Application
-callers use `Registration.register` to apply enrollment checks first.
+callers use `Registration.register` to apply enrollment checks first. The
+password work runs before the username claim, including for conflicts.
 
 | Owner | Operations and scope |
 | --- | --- |
@@ -152,8 +155,9 @@ workflow. Never mix unrelated writes into a service call that may commit.
 | Exception, cancellation or unsuccessful session creation | The request owner must roll back or close any unfinished transaction. A later rollback cannot undo a previous save. |
 
 Login lookups hold locks until transaction end. A slow sender should never
-hold those locks. A sensitive operation following resume needs its own
-authorization checks because resume has already committed.
+hold those locks. Browser logout and session revocation use
+`Authentication.revoke` to check the bearer, resolve the target within the
+account and commit revocation while holding the acting session's row lock.
 
 ## Where to make a change
 

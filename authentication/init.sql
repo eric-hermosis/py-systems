@@ -3,6 +3,21 @@ CREATE SCHEMA authentication_schema;
 REVOKE ALL ON SCHEMA authentication_schema FROM PUBLIC;
 SET LOCAL search_path = authentication_schema, pg_catalog;
 
+-- Browser state is short-lived and separate from the account transaction.
+CREATE TABLE challenges_table (
+    context_hash bytea PRIMARY KEY CHECK (octet_length(context_hash) = 32),
+    challenge bytea NOT NULL CHECK (octet_length(challenge) = 32),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX challenges_expiration_index ON challenges_table(expires_at);
+
+CREATE TABLE limits_table (
+    subject_hmac bytea PRIMARY KEY CHECK (octet_length(subject_hmac) = 32),
+    attempts integer NOT NULL CHECK (attempts > 0),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX limits_expiration_index ON limits_table(expires_at);
+
 CREATE TABLE accounts_table (
     account_pk integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     account_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -409,6 +424,8 @@ COMMIT;
 -- Example grants for a dedicated, trusted backend role (create it separately).
 -- Do not give this role ownership, schema CREATE or direct history writes.
 -- GRANT USAGE ON SCHEMA authentication_schema TO auth_app;
+-- GRANT SELECT, INSERT, UPDATE, DELETE ON authentication_schema.challenges_table,
+--     authentication_schema.limits_table TO auth_app;
 -- GRANT SELECT, INSERT (account_id) ON authentication_schema.accounts_table TO auth_app;
 -- GRANT SELECT ON authentication_schema.current_password_view, authentication_schema.login_identifiers_view,
 --     authentication_schema.active_sessions_view, authentication_schema.providers_table TO auth_app;

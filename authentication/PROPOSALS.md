@@ -1,6 +1,6 @@
-# Authentication audit before controller implementation
+# Authentication audit and remaining work
 
-**Recommendation — settle the P0 contracts before writing handlers.** The most consequential decision is who ends a transaction. Rolling back every rejected request would discard some failed code attempts. Committing every request could persist unrelated changes. Make the application service responsible for each outcome and keep controllers thin.
+**The [browser controllers](docs/browser.md) now cover username and password authentication.** The most consequential decision is who ends a transaction. Rolling back every rejected request would discard some failed code attempts. Committing every request could persist unrelated changes. Make the application service responsible for each outcome and keep controllers thin.
 
 This review covers the current working tree, including the provider catalog and the phone and session adapters. P0 items affect controller design. P1 items gate public exposure of the relevant flow. P2 items can follow independently. Priorities describe sequencing. Assess vulnerability severity separately.
 
@@ -21,7 +21,7 @@ See [cross-cutting concerns](#cross-cutting-concerns) for examples and [controll
 [Authentication](server/services/authentication.py) owns sign-in and session operations. [Registration](server/services/registration.py) owns enrollment and contact verification. Both use the accounts port and explicitly save their outcomes.
 
 - Let controllers validate transport input, invoke one use case and map its result. Explicitly select one configured identifier and one credential. Never forward arbitrary request keys to `login(**identifier)`. A username containing @ remains a username.
-- Derive the acting account from a resumed session. [UUID lookup](server/adapters/accounts.py#L170) includes disabled accounts. It establishes neither permission nor active status. Resolve management targets within the acting account. Keep direct session creation and dummy verification internal.
+- Derive the acting account from a resumed session. [UUID lookup](server/adapters/accounts.py#L177) includes disabled accounts. It establishes neither permission nor active status. Resolve management targets within the acting account. Keep direct session creation and dummy verification internal.
 
 Inside an application service, keep account operations scoped to their owner. This example assumes enrollment policy has already accepted the inputs.
 
@@ -44,7 +44,7 @@ The controller maps a miss to a generic rejection and handles a newly issued tok
 
 ### P0 — Transaction ownership
 
-[Account.save](server/adapters/accounts.py#L96) commits the entire shared session. The [login view](init.sql#L103) locks matching rows through transaction end. [Authentication.login](server/services/authentication.py#L43) saves failed phone guesses but returns early on password failures. These are deliberate differences a request wrapper must preserve.
+[Account.save](server/adapters/accounts.py#L103) commits the entire shared session. The [login view](init.sql#L118) locks matching rows through transaction end. [Authentication.login](server/services/authentication.py#L51) saves failed phone guesses but returns early on password failures. These are deliberate differences a request wrapper must preserve.
 
 | Outcome | Application responsibility |
 | --- | --- |
@@ -66,7 +66,7 @@ Keep database keys private. Specify successful password updates as returning `No
 
 ### P0 — Registration ownership
 
-[Identifier indexes](init.sql#L84) allow pending duplicates across accounts. [Verification](init.sql#L381) consumes a valid code even when another owner wins. A pending email or number alone cannot identify a registration.
+[Identifier indexes](init.sql#L99) allow pending duplicates across accounts. [Verification](init.sql#L396) consumes a valid code even when another owner wins. A pending email or number alone cannot identify a registration.
 
 The registration service owns the association between the initiating client, pending account, exact contact and purpose across requests. Expose an opaque handle to the controller. Apply the [registration rules](#p0--registration-and-verification) before granting contact-based access.
 
@@ -95,7 +95,7 @@ The handle expires with the code. Verification, replacement, revocation or conta
 
 ### P0 — Credentials and input
 
-[Username updates](server/adapters/accounts.py#L81) hash raw UTF-8 and [password updates](server/adapters/passwords.py#L28) hash whatever the caller supplies. Neither defines enrollment policy. [Code parsing](server/adapters/codes.py#L81) also accepts variable-length ASCII for numeric verification.
+[Username updates](server/adapters/accounts.py#L82) hash raw UTF-8 and [password updates](server/adapters/passwords.py#L48) hash whatever the caller supplies. Neither defines enrollment policy. [Code parsing](server/adapters/codes.py#L81) also accepts variable-length ASCII for numeric verification.
 
 - Reject blank usernames and set input and body limits before expensive work. Preserve exact username matching initially. Review possible collisions before changing case or Unicode normalization. Only username digests are stored.
 - For single-factor password enrollment and changes, require at least 15 characters, support at least 64, check a compromised/common password blocklist and reject oversized input without truncation. Keep existing passwords usable at login. Require fresh proof for credential changes and protect the last usable sign-in method. Follow [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html).
@@ -105,13 +105,13 @@ The handle expires with the code. Verification, replacement, revocation or conta
 
 ### P1 — Abuse prevention
 
-[Code issuance](init.sql#L297) replaces the active row. Five guesses apply to that row. Resends reset its counter. Password login also performs expensive work on misses.
+[Code issuance](init.sql#L312) replaces the active row. Five guesses apply to that row. Resends reset its counter. Password login also performs expensive work on misses.
 
-Enforce shared, atomic send and guess limits per normalized destination, account when known, and client across workers and replacements. Add resend cooldowns and delivery budgets. Test alternating phone formats, workers and resends. A new code must not restore the guess budget. See [NIST](https://pages.nist.gov/800-63-4/sp800-63b.html).
+The browser already has [shared client and username limits](docs/browser.md#where-rate-limits-belong). Before adding contact routes, enforce shared, atomic send and guess limits per normalized destination, account when known, and client across workers and replacements. Add resend cooldowns and delivery budgets. Test alternating phone formats, workers and resends. A new code must not restore the guess budget. See [NIST](https://pages.nist.gov/800-63-4/sp800-63b.html).
 
 ### P1 — Session lifecycle
 
-[Sessions](server/adapters/sessions.py) expose a token once. The [active view](init.sql#L131) filters disabled accounts without revoking their sessions. Re-enabling can restore access before expiry. The current idle timeout is 30 minutes and the absolute lifetime is eight hours. Password changes revoke all sessions.
+[Sessions](server/adapters/sessions.py) expose a token once. The [active view](init.sql#L146) filters disabled accounts without revoking their sessions. Re-enabling can restore access before expiry. The current idle timeout is 30 minutes and the absolute lifetime is eight hours. Password changes revoke all sessions.
 
 **Proposed change.** Permanently revoke existing sessions when disabling an account. Verify that re-enabling the account requires a fresh login and that both expiry limits and logout still work independently.
 
@@ -123,9 +123,9 @@ Set retention windows separately for abandoned registrations, expired codes, end
 
 ### P0 — Adapter conformance
 
-- [Passwords.update](server/ports/passwords.py#L6) and its [implementation](server/adapters/passwords.py#L28) now return None on success. [Contract tests](tests/test_contracts.py) check collection signatures.
-- [Account deletion](server/adapters/accounts.py#L233) now uses the public UUID. [Email](server/adapters/emails.py) and [phone](server/adapters/phones.py) deletion validate adapter handles internally. Preserve account scoping and stale-handle checks when changing these adapters.
-- [Conflict tests](tests/test_adapters.py#L434) currently depend on driver exceptions and message text. Translate known uniqueness constraints and stale writes into documented domain errors using stable database identifiers. Keep expected credential misses as None or False. Roll back unexpected failures and surface a generic service error. Avoid catching every TypeError as bad credentials.
+- [Passwords.update](server/ports/passwords.py#L6) and its [implementation](server/adapters/passwords.py#L48) now return None on success. [Contract tests](tests/test_contracts.py) check collection signatures.
+- [Account deletion](server/adapters/accounts.py#L240) now uses the public UUID. [Email](server/adapters/emails.py) and [phone](server/adapters/phones.py) deletion validate adapter handles internally. Preserve account scoping and stale-handle checks when changing these adapters.
+- The [account adapter](server/adapters/accounts.py) maps username ownership conflicts to `UsernameTaken`. Translate stale writes into documented domain errors using stable database identifiers. Keep expected credential misses as None or False. Roll back unexpected failures and surface a generic service error. Avoid catching every TypeError as bad credentials.
 
 ### P0 — Registration and input handling
 
@@ -133,15 +133,11 @@ The [registration service](server/services/registration.py) binds a handle and c
 
 ### P0 — Startup configuration
 
-[Settings](server/settings.py) loads dotenv on import, omits Cryptography from the root settings and interpolates credentials into a URI. [Table metadata](server/adapters/tables.py#L25) reads the schema at import time. Import order can select the wrong schema and reserved characters can change URL parsing.
-
-Load validated settings before binding metadata. Construct a SQLAlchemy URL from separate fields. Validate the four independent keys at startup.
-
-**Accept when** invalid configuration fails before serving traffic without revealing secrets, credentials containing URL delimiters work and schema selection is deterministic.
+[Settings](server/settings.py) reads the environment and local dotenv file. The schema is validated before table binding. Startup validates the four independent keys and builds a SQLAlchemy URL from separate fields. See [configuration tests](tests/test_policies.py).
 
 ### P1 — Delivery and browser sessions
 
-[Code requests](server/services/authentication.py#L24) return a raw code or None. Delivery timing, errors and responses could disclose account existence.
+[Code requests](server/services/authentication.py#L32) return a raw code or None. Delivery timing, errors and responses could disclose account existence.
 
 Give a trusted sender the bound destination and code after commit. Return the same public acknowledgement for known, unknown, disabled and unverified destinations. Keep delivery off the response path, bound retries and suppress expired or superseded jobs. Test sender failure, status, body, timing and redaction. Preserve dummy password work on misses. See [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
 
@@ -151,17 +147,17 @@ For browsers use a Secure, HttpOnly, host-only cookie with explicit SameSite and
 
 | Evidence and risk | Recommendation and acceptance check |
 | --- | --- |
-| [Contacts](init.sql#L50) retain reversible UTF-8 bytes alongside lookup digests. HMAC does not encrypt contact values. | Restrict reads, backups and exports. Minimize retention and document whether the threat model requires field encryption. Rehearse rotation separately for lookup and code keys. Username rekeying needs user input or re-enrollment because only digests remain. Verify lookups and outstanding-code behavior after key rotation. |
-| [Example grants](init.sql#L409) omit account DELETE while the adapter exposes it. [Dummy verification](server/adapters/passwords.py) requires account zero. | Keep general DELETE unavailable. If deletion is required, provide a narrowly authorized operation excluding account zero. Review definer ownership, fixed search paths and PUBLIC execution on a fresh schema. Test as the actual backend role, including denials for provider edits, direct history writes and dummy deletion. |
-| [Versioned updates](init.sql#L176) and code consumption lock rows. The [fixtures](tests/conftest.py) use savepoints on one connection per test. | Exercise real commits on independent connections with bounded waits. Race login against password change, simultaneous code use, competing owners and concurrent username changes. Require at most one code success, no surviving old-password session after change and predictable conflict handling. |
+| [Contacts](init.sql#L65) retain reversible UTF-8 bytes alongside lookup digests. HMAC does not encrypt contact values. | Restrict reads, backups and exports. Minimize retention and document whether the threat model requires field encryption. Rehearse rotation separately for lookup and code keys. Username rekeying needs user input or re-enrollment because only digests remain. Verify lookups and outstanding-code behavior after key rotation. |
+| [Example grants](init.sql#L424) omit account DELETE while the adapter exposes it. [Dummy verification](server/adapters/passwords.py) requires account zero. | Keep general DELETE unavailable. If deletion is required, provide a narrowly authorized operation excluding account zero. Review definer ownership, fixed search paths and PUBLIC execution on a fresh schema. Test as the actual backend role, including denials for provider edits, direct history writes and dummy deletion. |
+| [Versioned updates](init.sql#L191) and code consumption lock rows. The [fixtures](tests/conftest.py) use savepoints on one connection per test. | Exercise real commits on independent connections with bounded waits. Race login against password change, simultaneous code use, competing owners and concurrent username changes. Require at most one code success, no surviving old-password session after change and predictable conflict handling. |
 | [Hasher](server/adapters/passwords.py) offloads Argon2 to threads while login can hold a connection and locks. Expired sessions and codes remain stored. | Bound concurrent hash work, queue time, pool waits and request sizes. Load-test real and dummy verification together against a memory budget. Schedule bounded cleanup with explicit retention windows and verify live records survive. Review old password hash retention separately. |
-| [Authentication routes](server/endpoints/authentication.py) print a callback URL and contain a dormant token-printing example. Database and validation errors can include inputs. | Remove debug output. Record outcome, operation, request ID and latency without passwords, codes, tokens, raw contacts or SQL parameters. Monitor throttles, failed logins, delivery failures and lock waits. Assert synthetic secrets never appear in errors, logs or traces. |
+| [Authentication routes](server/controllers/authentication.py) use redacted responses. Check deployment logs for sensitive inputs. | Record outcome, operation, request ID and latency without passwords, codes, tokens, raw contacts or SQL parameters. Monitor throttles, failed logins, delivery failures and lock waits. Assert synthetic secrets never appear in errors, logs or traces. |
 
 ### P1 — HTTP and optional federation
 
-An in-process check of the [mounted app](server/entrypoint.py) returned 200 for both forms, 303 for sign-in with state, 404 for POST /sign-up/basic and 500 for GET /api/callback/basic. The sign-in POST ignores the submitted principal. The callback accesses request.session without session middleware. These are unfinished routes. The redirect to an arbitrary client URL is in an inactive example.
+[Browser authentication](docs/browser.md) covers the username and password flow. Google buttons and the placeholder callback have been removed. Validate TLS and forwarding headers in the target deployment.
 
-Keep unfinished routes and provider buttons unavailable in deployed configurations. Align form fields and actions with the chosen use cases. Remove the hard-coded session and obsolete example. If federation is enabled, allowlist providers, bind one-time state to the browser, use PKCE, validate issuer and callbacks, and resolve return destinations from approved server-side values. Test rejected providers, missing or replayed state and unapproved destinations. Follow [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).
+If federation is enabled, allowlist providers, bind one-time state to the browser, use PKCE, validate issuer and callbacks, and resolve return destinations from approved server-side values. Test rejected providers, missing or replayed state and unapproved destinations. Follow [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).
 
 ### P2 — Maintenance
 
@@ -185,7 +181,7 @@ Keep unfinished routes and provider buttons unavailable in deployed configuratio
 
 ### Verification matrix
 
-**Verification** — The initial audit covered 31 tests. Run the expanded suite with `uv run pytest -q` on disposable PostgreSQL 18. The separate HTTP checks above describe scaffolding. Restricted-role and concurrent transaction checks remain proposed.
+**Verification** — The initial audit covered 31 tests. Run the expanded suite with `uv run pytest -q` on disposable PostgreSQL 18. [HTTP tests](tests/test_controllers.py) exercise the browser routes and [policy tests](tests/test_policies.py) exercise concurrent attempts. The browser flow passed a local smoke test with the example grants. Check denied operations and account concurrency separately.
 
 | Existing coverage | Add next |
 | --- | --- |
@@ -193,13 +189,13 @@ Keep unfinished routes and provider buttons unavailable in deployed configuratio
 | [Authentication](tests/test_authentication.py) — password and phone login, replacement, replay, logout | Failed-request cleanup, rollback on issuance failure, cross-request throttling |
 | [Registration](tests/test_registration.py) — enrollment, client binding, replay, expiry and ownership conflicts | Delivery failures and abandoned enrollment cleanup |
 | [Providers](tests/test_providers.py) — custom lookup and provider switches | Configuration startup, format changes, schema parity and key rotation rehearsal |
-| Manual HTTP smoke checks | Authorization, validation, response equivalence, CSRF, redirect safety and secret redaction |
+| Browser authorization, response equivalence, CSRF, redirect safety and secret redaction | Deployed proxy and TLS checks, log redaction and load tests |
 
 ### Readiness checklist
 
 - [ ] **P0 · Architecture** — Agree on service ownership, authorization, transaction outcomes, port errors, registration binding and dependency lifetimes.
 - [ ] **P0 · Policy** — Confirm enrollment, credential, verification and reauthentication rules.
 - [ ] **P0 · Implementation** — Align adapters, validate startup and demonstrate commit and rollback outcomes across independent connections.
-- [ ] Implement controllers against those contracts and add HTTP tests alongside each flow.
+- [x] Implement username and session controllers and add HTTP tests alongside each flow.
 - [ ] **P1** — Before enabling traffic, pass the relevant security and operational checks and verify deployment privileges.
 - [ ] **P2** — Track cleanup, static checks and schema parity separately.

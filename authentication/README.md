@@ -4,15 +4,16 @@ This Python service manages accounts, credentials and sessions in PostgreSQL.
 Applications should associate their data with the stable account UUID. A username,
 email address or phone number can change owners.
 
-**Development status.** The async Python services and PostgreSQL adapters work
-today. FastAPI serves prototype forms. The routes do not yet call the services.
-Email and SMS delivery, federated login, domain events and public authentication
-controllers are still pending.
+FastAPI supports browser registration and sign-in with a username and
+password, account details and session management. Email and phone codes
+remain available through the Python services. Delivery and federated login
+are outside the browser flow.
 
 ## Documentation
 
 | I want to… | Start here |
 | --- | --- |
+| Use the FastAPI routes and configure security controls | [Browser authentication](docs/browser.md) |
 | Run the project and try a complete sign-in | [Development guide](docs/development.md) |
 | Understand dependencies and transaction ownership | [Architecture](docs/architecture.md) |
 | Register, authenticate or manage sessions | [Service guide](docs/services.md) |
@@ -27,9 +28,9 @@ From this directory, use Python 3.14, uv and PostgreSQL. Run `uv sync --locked`
 to install dependencies. Follow the [database setup and runnable example](docs/development.md#run-a-service-example)
 to register an account, log in, resume a session and log out.
 
-Run `uv run fastapi dev` to preview [sign-in](http://127.0.0.1:8000/sign-in),
-[sign-up](http://127.0.0.1:8000/sign-up) and the [route list](http://127.0.0.1:8000/docs).
-Use the Python services to exercise real authentication.
+Use the [HTTPS setup](docs/browser.md#start-locally) to run the browser
+flow. The application rejects plain HTTP. The updated [schema](init.sql)
+includes the shared CSRF and rate limit tables.
 
 ## Registration
 

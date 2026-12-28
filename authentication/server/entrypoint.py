@@ -1,33 +1,45 @@
-from pathlib import Path as FilePath
-from typing import Annotated
+from asyncio import Semaphore
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
-from fastapi import Request 
-from fastapi import Query
-from fastapi import Path
-from fastapi import status
-from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates 
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from server.endpoints import authentication
-  
-server_dir = FilePath(__file__).resolve().parent
-templates = Jinja2Templates(directory=server_dir / "templates")
-static = StaticFiles(directory=server_dir / "static")
+from server.adapters.challenges import Challenges
+from server.adapters.limits import Limits
+from server.adapters.passwords import Blocklist
+from server.controllers import authentication, registration
+from server.controllers.errors import install_handlers
+from server.controllers.security import secure_requests
+from server.settings import SERVER, Settings
 
-api = FastAPI()
-api.mount('/static', static, name="static") 
-api.include_router(authentication.router, prefix="/api")
 
-@api.get('/sign-in')
-async def get_sign_in_form(request: Request, state: Annotated[str | None, Query()] = None): 
-    return templates.TemplateResponse(request=request, name='sign-in.html', context={'state': state})
+def create_app(settings: Settings | None = None, *, engine: AsyncEngine | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        config = settings or Settings()
+        database = engine or create_async_engine(config.database.url, hide_parameters=True)
+        try:
+            sessions = async_sessionmaker(database, expire_on_commit=False)
+            app.state.settings = config
+            app.state.sessions = sessions
+            app.state.limits = Limits(sessions, config.cryptography, config.limits)
+            app.state.challenges = Challenges(sessions)
+            app.state.password_slots = Semaphore(config.api.password_workers)
+            app.state.blocklist = Blocklist(config.password_blocklist) if config.password_blocklist else ()
+            yield
+        finally:
+            if engine is None:
+                await database.dispose()
 
-@api.post('/sign-in/{provider}')
-async def send_sign_in_form(request: Request, provider: Annotated[str, Path(...)], state: Annotated[str, Query(...)]): 
-    url = request.url_for('login', provider=provider).include_query_params(state=state) 
-    return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
+    app = FastAPI(lifespan=lifespan, redirect_slashes=False, openapi_url=None)
+    app.middleware("http")(secure_requests)
+    install_handlers(app)
+    app.mount("/static", StaticFiles(directory=SERVER / "static"), name="static")
+    app.include_router(authentication.router)
+    app.include_router(registration.router)
+    return app
 
-@api.get("/sign-up")
-async def get_sign_up_form(request: Request, state: Annotated[str | None, Query()] = None):
-    return templates.TemplateResponse(request=request, name="sign-up.html", context={"state": state})
+
+api = create_app()

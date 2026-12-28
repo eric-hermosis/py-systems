@@ -1,0 +1,75 @@
+.tabs { display: flex; gap: 27px; border-bottom: 1px solid var(--border); margin-top: -4px; overflow-x: auto; scrollbar-width: thin }
+.tabs button {
+  gap: 8px; border-radius: 0; padding: 9px 1px 14px; border: none; border-bottom: 2px solid transparent;
+  font-size: 13.5px; font-weight: 540; background: white; color: var(--muted); box-shadow: none;
+}
+.tabs button:hover { color: #192521 }
+.tabs button[aria-pressed=true] { color: var(--green); border-color: var(--green); font-weight: 620 }
+.tabs button[aria-pressed=true] span { background: #ddf1e6; color: var(--green) }
+.tools { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 17px; gap: 10px }
+.search, .filter {
+  display: flex; height: 39px; align-items: center; gap: 9px; padding: 0 12px;
+  color: #687670; border: 1px solid #dae0dc; box-shadow: 0 1px 2px #132c1008; border-radius: 8px;
+}
+.search { width: min(340px, 100%); padding-right: 4px; min-width: 0 }
+.search input, .filter select { color: #25342c; border: 0; outline: none; background: transparent; padding: 0; width: 100%; height: 100%; font-size: 13px }
+.filter { position: relative; flex: none; color: #38483e; font-size: 13px; font-weight: 540 }
+.filter:hover { background: var(--hover) }
+.filter select { position: absolute; inset: 0; opacity: 0 }
+.directory { border-radius: 12px; box-shadow: 0 2px 4px #14302304; border: 1px solid var(--border) }
+.directory th button { border: none; border-radius: 0; min-height: 0; font-size: inherit; color: inherit; padding: 0; gap: 7px; background: transparent; box-shadow: none }
+.directory th button svg { color: #8b9690 }
+.directory th:first-child { width: 38% }
+.directory td:first-child { overflow-wrap: anywhere; max-width: 290px }
+.directory td { padding-block: 13px }
+.directory td:nth-child(4) { white-space: nowrap }
+.directory td:last-child { width: 50px; padding-left: 0; text-align: right }
+.directory td :global(.avatar) { width: 37px; height: 37px }
+.actions { position: relative }
+.menu {
+  position: absolute; z-index: 2; right: 0; top: calc(100% + 3px); display: grid; gap: 2px; padding: 5px;
+  border-radius: 10px; border: 1px solid var(--border); background: white; box-shadow: 0 8px 24px #0e29171c;
+}
+.directory tr:nth-last-child(-n+2) .menu { top: auto; bottom: calc(100% + 3px) }
+.menu button { justify-content: start; border: 0; box-shadow: none; color: #29352e; padding: 0 10px }
+.menu button:last-child { color: #af392c }
+.pagination { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px }
+.pagination b { color: #334038 }
+.pagination div { gap: 6px }
+.pagination button { width: 31px; padding: 0; min-height: 31px; border-radius: 7px }
+.pagination button[aria-current] { background: #e7f5ee; color: var(--green); border-color: #a2d5bb }
+@media (max-width: 1100px) {
+  .directory th, .directory td { padding-inline: 12px }
+}
+@media (max-width: 975px) {
+  .directory :is(th,td):nth-child(4) { display: none }
+  .directory th:first-child { width: auto }
+}
+@media (max-width: 650px) {
+  .tabs { gap: 17px }
+  .tabs button { font-size: 12px; gap: 4px; padding-bottom: 10px }
+  .tools { margin: 15px 0 }
+  .search, .filter { gap: 6px; padding-left: 8px }
+  .filter { padding-right: 8px }
+  .search input { font-size: 12px }
+  .directory table, .directory tbody { display: block }
+  .directory thead { display: none }
+  .directory tr {
+    padding: 13px 12px; display: grid; gap: 9px; align-items: center;
+    grid-template-columns: auto 1fr 30px; border-bottom: 1px solid var(--border)
+  }
+  .directory tr:last-child { border: 0 }
+  .directory td { border: 0; padding: 0 }
+  .directory td:first-child { grid-column: 1/3; max-width: 100%; min-width: 0 }
+  .directory td:last-child { grid-column: 3; grid-row: 1; width: auto }
+  .directory td:nth-child(2) { padding-left: 48px; font-size: 12px }
+  .directory td :global(.role svg), .filter svg:first-child { display: none }
+  .directory td :global(.badge) { padding: 4px 7px; font-size: 11px }
+  .pagination { padding: 12px 9px; font-size: 11px; gap: 4px }
+  .pagination div { gap: 4px }
+  .pagination button { width: 27px; min-height: 27px }
+}
+@media (max-width: 465px) {
+  .tabs { justify-content: space-between; gap: 6px }
+  .tabs button:not([aria-pressed=true]) span { display: none }
+}

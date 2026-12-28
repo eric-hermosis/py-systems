@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pytest_asyncio import fixture
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -28,6 +29,8 @@ TEST_DATABASE_URI = getenv(
 
 @fixture(scope="session", loop_scope="session")
 async def engine() -> AsyncIterator[AsyncEngine]:
+    if make_url(TEST_DATABASE_URI).database == "dev_database":
+        raise RuntimeError("Use a dedicated test database, never dev_database.")
     init_sql = (Path(__file__).resolve().parents[1] / "init.sql").read_text()
     engine = create_async_engine(
         TEST_DATABASE_URI,

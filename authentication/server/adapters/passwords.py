@@ -1,4 +1,7 @@
 from asyncio import to_thread
+from hashlib import sha256
+from pathlib import Path
+from re import fullmatch
 
 from pwdlib import PasswordHash
 from sqlalchemy import func, select
@@ -6,6 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.adapters.tables import current_password_view, schema_functions
 from server.ports.passwords import Passwords as PasswordsPort
+
+
+class Blocklist:
+    """Offline screening against an operator's set of compromised password digests."""
+
+    def __init__(self, path: Path) -> None:
+        self._digests: set[bytes] = set()
+        with path.open(encoding="ascii") as source:
+            for line in source:
+                if not fullmatch(r"[a-fA-F0-9]{64}", line.strip()):
+                    raise ValueError("Expected one SHA-256 digest per blocklist line")
+                self._digests.add(bytes.fromhex(line))
+        if not self._digests:
+            raise ValueError("Empty password blocklist")
+
+    def __contains__(self, password: object) -> bool:
+        return isinstance(password, str) and sha256(password.encode("utf-8")).digest() in self._digests
 
 
 class Hasher:

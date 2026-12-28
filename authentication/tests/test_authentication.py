@@ -155,3 +155,22 @@ async def test_phone_login_code_replacement_and_attempt_limit(accounts: Accounts
     with pytest.raises(TypeError):
         await authentication.login(phone=phone.number)
     assert await authentication.request_code(phone="invalid") is None
+
+
+async def test_platform_disable_invalidates_sessions(accounts: Accounts) -> None:
+    service = Authentication(accounts)
+    account = await accounts.create()
+    await account.update("local-operator-test")
+    await account.passwords.update("Synthetic passphrase for the local operator")
+    first = await account.sessions.create()
+    second = await account.sessions.create()
+    await account.save()
+    assert first is not None and first.token is not None
+    assert second is not None and second.token is not None
+    assert await service.set_enabled(account.id, enabled=False)
+    assert await service.resume(first.token) is None
+    assert await accounts.read(username="local-operator-test") is None
+    assert await service.set_enabled(account.id, enabled=True)
+    assert await service.resume(second.token) is None
+    assert await account.sessions.list() == []
+    assert await accounts.read(username="local-operator-test") is not None

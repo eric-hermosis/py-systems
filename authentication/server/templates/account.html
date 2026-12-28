@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Your account{% endblock %}
+{% block layout %}account{% endblock %}
+{% block content %}
+    <header>
+        <h1>Your account</h1>
+        <form action="/sign-out" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Sign out</button>
+        </form>
+    </header>
+    {% if request.app.state.workspace %}
+    <p><a class="workspace" href="/app">Open workspace →</a></p>
+    {% endif %}
+    <dl>
+        <dt>Account ID</dt><dd>{{ account.id }}</dd>
+        <dt>Verified contact</dt><dd>{{ "Yes" if account.verified else "None" }}</dd>
+    </dl>
+    <h2>Active sessions</h2>
+    <p>End any session you don’t recognize. All times are in UTC.</p>
+    <ul>
+        {% for session in sessions %}
+        <li>
+            <div>
+                <strong>{{ "This browser" if session.id == current else "Other session" }}</strong>
+                <small>Started {{ session.created_at.strftime("%d %b %Y, %H:%M") }}</small>
+                <small>Last active {{ session.last_used_at.strftime("%d %b %Y, %H:%M") }}</small>
+            </div>
+            {% if session.id != current %}
+            <form action="/account/sessions/{{ session.id }}/revoke" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="secondary" type="submit">End session</button>
+            </form>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+{% endblock %}

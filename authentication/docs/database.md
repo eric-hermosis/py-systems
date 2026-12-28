@@ -37,6 +37,8 @@ that binding. Replacing the code invalidates the old handle.
 | Phone | Original UTF-8 bytes plus a keyed lookup digest of the E.164 number. Input requires a leading international `+`. |
 | Password | Versioned Argon2 hashes. [The adapter](../server/adapters/passwords.py) offloads hashing and verification to a thread and uses the dummy hash for missing credentials. |
 | Session | Management UUID, SHA-256 digest of a random token, activity, absolute expiry and revocation timestamps. |
+| CSRF challenge | A random synchronizer token and expiry keyed by a digest of the browser context. |
+| Attempt counter | Keyed digest of action and subject, attempt count and window expiry. [These budgets](browser.md#where-rate-limits-belong) are shared across workers. |
 | Code | Unique code ID, HMAC, purpose, attempt count and lifecycle timestamps. Numeric code digests also bind provider, identifier and purpose. |
 
 Email and phone values remain readable in the database. Their HMACs support

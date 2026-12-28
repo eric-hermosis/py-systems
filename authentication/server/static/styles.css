@@ -1,188 +1,84 @@
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-}
-
+* { box-sizing: border-box; }
 body {
-    background: #f5f5f5;
+    margin: 0;
+    min-height: 100svh;
+    padding: 3rem 1rem;
+    display: grid;
+    place-items: center;
+    color: #1b302d;
+    background: #f2f5f2;
+    font: 1rem/1.5 system-ui, sans-serif;
+}
+main { width: min(100%, 27rem); min-width: 0; }
+.account { width: min(100%, 40rem); }
+.brand {
     display: flex;
-    height: 100vh;
     align-items: center;
     justify-content: center;
+    gap: .65rem;
+    margin-bottom: 1.6rem;
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: -.035em;
 }
-
-.container {
-    width: 100%;
-    max-width: 400px;
-    padding: 20px;
+.key {
+    width: 1.8rem;
+    height: 1.8rem;
+    background: #116351;
+    border-radius: 50% 50% 50% 4px;
+    display: grid;
+    place-items: center;
 }
-
-.card {
-    background: #fff;
-    border-radius: 16px;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
-    padding: 40px 30px;
-    text-align: center;
-}
-
-.card h2 {
-    margin-bottom: 10px;
-    font-size: 24px;
-    color: #333;
-}
-
-.card p {
-    color: #666;
-    margin-bottom: 30px;
-}
-
-.login-form {
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-    margin-bottom: 20px;
-}
-
-.login-form input {
-    padding: 12px;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    font-size: 14px;
-    transition: border-color 0.2s ease-in-out;
-}
-
-.login-form input:focus {
-    border-color: #888;
-    outline: none;
-}
-
-.login-form button[type="submit"] {
-    background-color: #4A90E2;
-    color: white;
-    border: none;
-    padding: 12px;
-    border-radius: 8px;
-    font-size: 16px;
-    cursor: pointer;
-    transition: background-color 0.2s ease-in-out;
-}
-
-.login-form button[type="submit"]:hover {
-    background-color: #357ABD;
-}
-
-.divider {
-    margin: 20px 0;
-    color: #aaa;
-    font-size: 14px;
-    position: relative;
-}
-
-.divider::before,
-.divider::after {
+.key::before {
     content: "";
-    position: absolute;
-    top: 50%;
-    width: 40%;
-    height: 1px;
-    background: #ddd;
+    width: .6rem;
+    height: .8rem;
+    background: white;
+    clip-path: polygon(50% 0, 95% 18%, 100% 48%, 70% 66%, 78% 100%, 22% 100%, 30% 66%, 0 48%, 5% 18%);
 }
-
-.divider::before {
-    left: 0;
+.card {
+    padding: clamp(1.35rem, 5vw, 2.4rem);
+    background: white;
+    border: 1px solid #d8e2de;
+    border-radius: 1rem;
+    box-shadow: 0 12px 32px #1939270a;
 }
-
-.divider::after {
-    right: 0;
-}
-
-.register-link {
-    margin-top: 20px;
-    font-size: 14px;
-    color: #666;
-}
-
-.register-link a {
-    color: #007BFF;
+h1, h2 { margin: 0; line-height: 1.2; letter-spacing: -.04em; }
+h1 { font-size: 1.8rem; }
+h2 { font-size: 1.3rem; }
+p, footer, small, dt { color: #526461; font-size: .93rem; }
+p { margin: .65rem 0 1.35rem; }
+[role=alert] { color: #9c3128; background: #fff0ed; padding: .8rem; border-radius: .5rem; }
+label { display: block; margin: 1.1rem 0 .4rem; font-weight: 600; font-size: .9rem; }
+input, button { font: inherit; border-radius: .5rem; padding: .72rem .9rem; }
+input { width: 100%; border: 1px solid #a6b6b2; color: inherit; }
+:focus-visible { outline: 3px solid #298673; outline-offset: 3px; }
+button { cursor: pointer; border: 0; color: white; background: #116351; font-weight: 600; }
+button:hover { background: #084b3e; }
+.credentials button { margin-top: 1.6rem; width: 100%; }
+small { display: block; margin-top: .3rem; font-size: .85rem; }
+footer { text-align: center; margin-top: 1.5rem; }
+a, .secondary { color: #105e50; font-weight: 600; text-underline-offset: .2rem; }
+header, li { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: center; }
+dl { background: #f4f7f6; margin: 1.5rem 0 2rem; padding: 1rem; border-radius: .6rem; }
+dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+dd + dt { margin-top: .8rem; }
+ul { list-style: none; padding: 0; margin: 0; }
+li { border-top: 1px solid #e0e8e4; padding: 1rem 0; }
+.account button { font-size: .9rem; }
+.secondary { background: #e2f1ed; }
+.secondary:hover { background: #c4e5db; }
+.workspace {
+    display: block;
+    text-align: center;
+    padding: .8rem;
+    border-radius: .55rem;
+    color: white;
+    background: #116351;
     text-decoration: none;
-    font-weight: 500;
 }
-
-.register-link a:hover {
-    text-decoration: underline;
-}
-
-.gsi-material-button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    background-color: #fafafa;
-    border: 1px solid #e6e6e6;
-    border-radius: 12px;
-    padding: 11px 20px; /* slightly shorter height */
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.02);
-    cursor: pointer;
-    transition: all 0.2s ease-in-out;
-    position: relative;
-    overflow: hidden;
-}
-
-.gsi-material-button:hover {
-    background-color: #f0f0f0;
-    border-color: #d8d8d8;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.04);
-}
-
-.gsi-material-button:focus {
-    outline: none;
-    border-color: #c0c0c0;
-    box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.12);
-}
-
-.gsi-material-button:active {
-    transform: scale(0.985);
-    background-color: #ededed;
-}
-
-.gsi-material-button-state {
-    position: absolute;
-    inset: 0;
-    background-color: rgba(0, 0, 0, 0.015);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-    pointer-events: none;
-    border-radius: inherit;
-}
-
-.gsi-material-button:active .gsi-material-button-state {
-    opacity: 1;
-}
-
-.gsi-material-button-content-wrapper {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-}
-
-.gsi-material-button-icon {
-    width: 22px;
-    height: 22px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.gsi-material-button-icon svg {
-    width: 100%;
-    height: 100%;
-}
-
-.gsi-material-button-contents {
-    font-size: 16px;
-    font-weight: 500;
-    color: #555;
-    letter-spacing: 0.25px;
-}
+.workspace:hover { background: #084b3e; }
+.brand.hermosys { color: #143729; font-size: 1.55rem; }
+.demo { margin-top: 1.4rem; padding: 1rem; background: #edf6f0; border-radius: .65rem; font-size: .9rem; }
+.demo p { margin: .25rem 0 .8rem; font-size: .86rem; }
+.demo code { color: #075541; font-weight: 600; user-select: all; overflow-wrap: anywhere; }

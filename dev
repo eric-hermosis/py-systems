@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Local development only. Keep the system cluster and authentication/.env untouched.
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$PWD
+state=$root/.local
+export PATH="$(pg_config --bindir):$PATH"
+umask 077
+mkdir -p "$state"
+data=$state/postgres
+export API_ORIGIN=https://localhost:8000
+if [[ ${1:-start} == start ]]; then
+    # Verify this checkout's certificate before pointing the user at a listener.
+    if [[ -f $state/cert.pem ]] && curl --silent --fail --ipv4 --noproxy '*' --max-time 3 \
+        --cacert "$state/cert.pem" "$API_ORIGIN/app" | grep -Fq '<title>Hermosys'; then
+        echo "Hermosys is already running. Open $API_ORIGIN/sign-in"
+        echo "To rebuild, press Ctrl+C in the server terminal and run ./dev again."
+        exit 0
+    fi
+    if (: >/dev/tcp/127.0.0.1/8000) 2>/dev/null; then
+        echo "Port 8000 is busy. Could not verify this project's Hermosys server." >&2
+        echo "Check the listener with: ss -ltnp 'sport = :8000'" >&2
+        exit 1
+    fi
+fi
+if [[ ${1:-} == stop ]]; then
+    pg_ctl -D "$data" -m fast -w stop
+    exit
+fi
+if [[ ${1:-} == inbox ]]; then
+    if [[ -f $state/inbox ]]; then cat "$state/inbox"; else echo "No messages yet."; fi
+    exit
+fi
+if [[ ! -f $data/PG_VERSION ]]; then
+    initdb -D "$data" -U local_admin --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C >/dev/null
+    cat >> "$data/postgresql.conf" <<CONFIG
+listen_addresses = ''
+unix_socket_directories = '$state'
+unix_socket_permissions = 0700
+CONFIG
+fi
+export PGHOST="$state" PGPORT=5432 PGUSER=local_admin
+if ! pg_ctl -D "$data" status >/dev/null; then
+    pg_ctl -D "$data" -l "$state/postgres.log" -w start
+fi
+for env in dev test; do
+    role=${env}_user
+    db=${env}_database
+    if [[ $(psql -XAt -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$role'") != 1 ]]; then
+        createuser "$role"
+    fi
+    if [[ $(psql -XAt -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$db'") != 1 ]]; then
+        createdb -O "$role" "$db"
+    fi
+    psql -Xq -v ON_ERROR_STOP=1 -d postgres -c "REVOKE CONNECT ON DATABASE $db FROM PUBLIC"
+done
+unset PGUSER
+if [[ ! -f $state/keys ]]; then
+    for key in USERNAME EMAIL PHONE CODE; do
+        echo "export AUTH_${key}_HMAC_KEY=$(openssl rand -hex 32)"
+    done > "$state/keys"
+fi
+source "$state/keys"
+export DATABASE_HOST="$state" DATABASE_PORT=5432 DATABASE_DRIVER=postgresql+asyncpg
+export DATABASE_USER=dev_user DATABASE_ACCOUNT=dev_user DATABASE_NAME=dev_database DATABASE_PASSWORD=local
+export AUTHENTICATION_SCHEMA=authentication_schema ORGANIZATIONS_SCHEMA=organizations_schema
+export TEST_DATABASE_URI="postgresql+asyncpg://test_user@/test_database?host=$state"
+if [[ ${1:-} == test || ${1:-} == e2e ]]; then
+    export DATABASE_USER=test_user DATABASE_ACCOUNT=test_user DATABASE_NAME=test_database
+fi
+export PYTHONPATH="$root/authentication:$root"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$state/uv}"
+python=$root/authentication/.venv/bin/python
+if [[ ! -x $python ]]; then uv sync --project authentication --locked; fi
+if [[ ! -f $state/cert.pem ]] || ! openssl x509 -checkend 86400 -noout -in "$state/cert.pem" >/dev/null; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj /CN=localhost \
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+        -keyout "$state/key.pem" -out "$state/cert.pem" 2>/dev/null
+fi
+case "${1:-start}" in
+    test)
+        (cd authentication && "$python" -m pytest -q)
+        exec "$python" -m pytest -q tests
+        ;;
+    db) exec psql -X -U dev_user -d dev_database ;;
+    types)
+        if [[ ! -x web/node_modules/.bin/openapi-typescript ]]; then npm --prefix web ci; fi
+        "$python" -m application.schema
+        exec npm --prefix web run types
+        ;;
+    start|e2e)
+        export HERMOSYS_LOCAL_DEMO=1
+        if [[ ! -x web/node_modules/.bin/vite ]]; then npm --prefix web ci; fi
+        npm --prefix web run build
+        if [[ ${1:-} == e2e ]]; then
+            exec npm --prefix web run e2e
+        fi
+        "$python" -m application.cli demo
+        echo "Open $API_ORIGIN/sign-in — self-signed local certificate"
+        exec "$python" -m uvicorn application.entrypoint:api --host 127.0.0.1 --port 8000 \
+            --ssl-certfile "$state/cert.pem" --ssl-keyfile "$state/key.pem" \
+            --no-proxy-headers --no-access-log --no-server-header
+        ;;
+    *) exec "$python" -m application.cli "$@" ;;
+esac

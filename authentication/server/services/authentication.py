@@ -1,12 +1,20 @@
+from uuid import UUID
+
 from server.ports.accounts import Account, Accounts
 from server.ports.codes import Purpose
+from server.ports.limits import Action, Limits
 from server.ports.phones import Phone
 from server.ports.sessions import Session
 
 
+class SessionNotFound(Exception):
+    """No active session with this management ID belongs to the caller."""
+
+
 class Authentication:
-    def __init__(self, accounts: Accounts) -> None:
+    def __init__(self, accounts: Accounts, *, limits: Limits | None = None) -> None:
         self._accounts = accounts
+        self._limits = limits
 
     async def _verified_phone(self, number: str) -> tuple[Account, Phone] | None:
         try:
@@ -66,6 +74,8 @@ class Authentication:
         else:
             if not isinstance(password, (str, bytes)):
                 raise TypeError("Supply a password or a phone sign-in code")
+            if self._limits is not None and "username" in identifier:
+                await self._limits.check(Action.LOGIN, identifier["username"])
             account = await self._accounts.for_password(**identifier)
             if not await account.passwords.verify(password):
                 return None
@@ -77,8 +87,7 @@ class Authentication:
         await account.save()
         return session
 
-    async def resume(self, token: str) -> tuple[Account, Session] | None:
-        """Resume an active session and persist its activity time."""
+    async def _resume(self, token: str) -> tuple[Account, Session] | None:
         account = await self._accounts.read(session=token)
         if account is None:
             return None
@@ -87,8 +96,38 @@ class Authentication:
         if session is None:
             return None
 
+        return account, session
+
+    async def resume(self, token: str) -> tuple[Account, Session] | None:
+        """Resume an active session and persist its activity time."""
+        resumed = await self._resume(token)
+        if resumed is None:
+            return None
+        account, session = resumed
         await account.save()
         return account, session
+
+    async def revoke(self, token: str, *, session_id: UUID | None = None) -> bool | None:
+        """Revoke a session within the acting account, defaulting to the current one.
+
+        Return None for invalid credentials, otherwise whether the caller's
+        session ended. Raise SessionNotFound for unknown or foreign targets.
+        """
+        # Hold the acting session's row lock through the management operation.
+        resumed = await self._resume(token)
+        if resumed is None:
+            return None
+
+        account, current = resumed
+        target = current
+        if session_id is not None and session_id != current.id:
+            target = await account.sessions.read(session_id)
+            if target is None:
+                raise SessionNotFound
+
+        await account.sessions.delete(target)
+        await account.save()
+        return target.id == current.id
 
     async def logout(self, session: Session) -> None:
         """End an issued or resumed session. Repeated logouts have no effect."""
@@ -98,3 +137,15 @@ class Authentication:
 
         await account.sessions.delete(session)
         await account.save()
+
+    async def set_enabled(self, account_id: UUID, *, enabled: bool) -> bool:
+        """Local platform operator only. Never expose this through membership management."""
+        account = await self._accounts.read(id=account_id)
+        if account is None:
+            return False
+        if enabled:
+            await account.enable()
+        else:
+            await account.disable()
+        await account.save()
+        return True

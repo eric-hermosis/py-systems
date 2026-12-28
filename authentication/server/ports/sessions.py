@@ -27,6 +27,13 @@ class Sessions(ABC):
         """Create a session after authentication. Return None for an unavailable account."""
 
     @abstractmethod
+    async def read(self, id: UUID) -> Session | None:
+        """Find an active session by management ID within this account only.
+
+        Return None for foreign or unavailable sessions. Leave activity unchanged.
+        """
+
+    @abstractmethod
     async def resume(self, token: str) -> Session | None:
         """Record activity and return the session without its bearer token.
 
@@ -41,3 +48,7 @@ class Sessions(ABC):
     @abstractmethod
     async def delete(self, session: Session) -> None:
         """Remove this account's session. Ignore missing or foreign sessions."""
+
+    @abstractmethod
+    async def revoke_all(self) -> None:
+        """Stage revocation for every remaining session of this account."""

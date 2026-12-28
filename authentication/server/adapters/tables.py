@@ -1,5 +1,3 @@
-from os import getenv
-
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -22,9 +20,28 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import BYTEA, TIMESTAMP, UUID
 
-SCHEMA = getenv("AUTHENTICATION_SCHEMA", "authentication_schema")
+from server.settings import SCHEMA
+
 schema_functions = getattr(func, SCHEMA)
 metadata = MetaData(schema=SCHEMA)
+
+challenges = Table(
+    "challenges_table",
+    metadata,
+    Column("context_hash", BYTEA, CheckConstraint("octet_length(context_hash) = 32"), primary_key=True),
+    Column("challenge", BYTEA, CheckConstraint("octet_length(challenge) = 32"), nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+)
+Index("challenges_expiration_index", challenges.columns.expires_at)
+
+limits = Table(
+    "limits_table",
+    metadata,
+    Column("subject_hmac", BYTEA, CheckConstraint("octet_length(subject_hmac) = 32"), primary_key=True),
+    Column("attempts", Integer, CheckConstraint("attempts > 0"), nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+)
+Index("limits_expiration_index", limits.columns.expires_at)
 
 accounts = Table(
     "accounts_table",

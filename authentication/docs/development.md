@@ -32,12 +32,13 @@ uv run pytest -q tests/test_registration.py tests/test_authentication.py
 [The fixture](../tests/conftest.py) chooses a unique schema before importing
 adapters, loads [init.sql](../init.sql), supplies test keys and drops the schema
 at teardown. There is no need to initialize the application schema for tests.
-Each test has an outer transaction. Service commits release savepoints inside
-that transaction, so these tests cannot demonstrate visibility between two
-independent connections.
+Tests using the connection fixture roll back an outer transaction. The HTTP
+and policy tests also use independent connections with real commits in the
+temporary schema.
 
 | When changing… | Read and run |
 | --- | --- |
+| Browser forms and security | [Controller tests](../tests/test_controllers.py), [policy tests](../tests/test_policies.py) |
 | Enrollment and contact ownership | [Registration tests](../tests/test_registration.py) |
 | Login, resume and logout | [Authentication tests](../tests/test_authentication.py) |
 | Storage behavior and expiry | [Adapter tests](../tests/test_adapters.py) |
@@ -98,7 +99,8 @@ PY
 32 bytes each. Keep them stable across workers and restarts. Changing a lookup
 key invalidates the corresponding lookups. Changing the code key invalidates
 outstanding codes. The example explicitly constructs both `Database` and
-`Cryptography`. The FastAPI prototype does not perform this wiring.
+`Cryptography`. FastAPI builds both through `Settings` at startup. Follow the
+[HTTPS setup](browser.md#start-locally) to use the web forms.
 
 ### 3. Exercise the Python services
 
@@ -111,7 +113,6 @@ import asyncio
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from server.settings import Cryptography, Database
@@ -123,11 +124,7 @@ from server.services.registration import Registration
 async def main():
     db = Database()
     keys = Cryptography()
-    url = URL.create(
-        db.driver, username=db.account, password=db.password.get_secret_value(),
-        host=db.host, port=db.port, database=db.name,
-    )
-    engine = create_async_engine(url, hide_parameters=True)
+    engine = create_async_engine(db.url, hide_parameters=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     username = f"demo-{uuid4().hex}"
     password = token_urlsafe(24)
@@ -172,6 +169,6 @@ PY
 | A table or function cannot be found | Check the target database and `AUTHENTICATION_SCHEMA`. The adapter reads the schema at import time. |
 | Tests pass but the example cannot connect | Tests read `TEST_DATABASE_URI`. The example reads `DATABASE_*` and `AUTH_*`. |
 | A registration handle fails on the next request | Use the original trusted client session, the same database and keys, and an unexpired code. |
-| The form redirects but no session appears | [The web routes](../server/entrypoint.py) are scaffolding. Use the example above to test a real session. |
+| A browser request returns 400 or 403 | Check HTTPS, the exact `API_ORIGIN` including port, proxy settings and a fresh CSRF token. |
 
 Next read [how the layers work together](architecture.md) or [how to verify a contact](services.md#register-a-contact).

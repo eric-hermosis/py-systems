@@ -30,8 +30,9 @@ account = await registration.register(username="alice", password=password)
 account_id = account.id
 ```
 
-Registration rejects blank usernames and requires at least 15 characters
-for new passwords. Passwords can be text or UTF-8 bytes. The service saves
+Registration accepts nonblank usernames up to 128 characters. It screens
+new passwords of 15 to 72 characters for predictable choices. The browser
+[configuration](browser.md) also supports an offline password blocklist. Passwords can be text or UTF-8 bytes. The service saves
 the account without opening a session. A username alone does not count as a
 verified contact.
 
@@ -175,6 +176,8 @@ with `await account.update(username)` followed by `await account.save()`.
 | `None` from sign-in or verification | Treat as rejection. Do not expose whether an account exists. |
 | `TypeError` from unsupported combinations | Check the calling code and validate the transport shape. A login takes one identifier and one credential. |
 | `ValueError` from enrollment | Check contact syntax, client binding, password requirements and provider availability. |
+| `UsernameTaken` | Roll back the failed account creation. The HTTP layer uses the same redirect as a successful registration. |
+| `RateLimited` | Wait for the indicated `retry_after` interval before resubmitting. |
 | Storage exception | Roll back or close the request session. Uniqueness and stale-write errors can still surface as database exceptions. Keep database details private. |
 
 Services explicitly commit their own outcomes. Always close the session on

@@ -90,6 +90,27 @@ class Sessions(session_ports.Sessions):
             expires_at=row.session_expires_at,
         )
 
+    async def read(self, id: UUID) -> session_ports.Session | None:
+        active = active_sessions_view.columns
+        query = (
+            select(active.session_id, active.session_created_at, active.session_last_used_at, active.session_expires_at)
+            .where(active.account_pk == self._account_pk)
+            .where(active.session_id == id)
+            .where(recently_used())
+        )
+        result = await self._async_session.execute(query)
+        row = result.one_or_none()
+        if row is None:
+            return None
+
+        return Session(
+            id=row.session_id,
+            account_id=self._account_id,
+            created_at=row.session_created_at,
+            last_used_at=row.session_last_used_at,
+            expires_at=row.session_expires_at,
+        )
+
     async def resume(self, token: str) -> session_ports.Session | None:
         active = active_token(token)
         if active is None:
@@ -154,6 +175,15 @@ class Sessions(session_ports.Sessions):
             update(sessions)
             .where(sessions.columns.account_pk == self._account_pk)
             .where(sessions.columns.session_id == session.id)
+            .where(sessions.columns.session_revoked_at.is_(None))
+            .values(session_revoked_at=func.statement_timestamp())
+        )
+        await self._async_session.execute(command)
+
+    async def revoke_all(self) -> None:
+        command = (
+            update(sessions)
+            .where(sessions.columns.account_pk == self._account_pk)
             .where(sessions.columns.session_revoked_at.is_(None))
             .values(session_revoked_at=func.statement_timestamp())
         )

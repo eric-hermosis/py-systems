@@ -8,6 +8,10 @@ from server.ports.phones import Phones
 from server.ports.sessions import Sessions
 
 
+class UsernameTaken(Exception):
+    """The username already has a current owner."""
+
+
 class Account(Protocol):
     """
     An account represents a persistent identity within the authentication
@@ -34,8 +38,14 @@ class Account(Protocol):
 
     async def update(self, username: str) -> None:
         """
-        Updates the username of the account.
+        Update the username. Raise UsernameTaken if another account owns it.
         """
+
+    async def disable(self) -> None:
+        """Stage a global sign-in block and revoke every session in this transaction."""
+
+    async def enable(self) -> None:
+        """Allow new sign-ins without reviving revoked sessions."""
 
     async def save(self) -> None:
         """
